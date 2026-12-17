@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw LifeKnob's effect icons (original artwork) and write them as LVGL 8 alpha-8 images.
+"""Draw Tablestone's effect icons (original artwork) and write them as LVGL 8 alpha-8 images.
 
 usage: python tools/make_icons.py      -> src/fonts/icons.c
 Icons are drawn 4x large in white on transparent, then shrunk for smooth edges.

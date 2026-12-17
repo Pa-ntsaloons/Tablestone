@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive the LifeKnob debug console: send input commands and grab screenshots as PNG.
+"""Drive the Tablestone debug console: send input commands and grab screenshots as PNG.
 
 usage: dial.py PORT [cmds...]      e.g.  dial.py COM3 s + + p:shot.png
   plain tokens are sent as-is (s, v, +, -, T, L, <, >, U, D, t180,40)

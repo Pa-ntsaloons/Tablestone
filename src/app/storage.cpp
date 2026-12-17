@@ -4,7 +4,7 @@
 static Preferences prefs;
 static constexpr uint32_t SET_MAGIC = 0x4C4B5334;  // "LKS4"
 
-void storage_init() { prefs.begin("lifeknob", false); }
+void storage_init() { prefs.begin("lifeknob", false); }   // old project name: kept so saved games survive the rename
 
 bool storage_load_settings(Settings& s) {
   if (prefs.getBytesLength("set") != sizeof(Settings)) return false;

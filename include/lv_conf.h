@@ -1,4 +1,4 @@
-// LVGL 8.4 config for LifeKnob. Anything not set here uses lv_conf_internal.h defaults.
+// LVGL 8.4 config for Tablestone. Anything not set here uses lv_conf_internal.h defaults.
 #if 1
 #ifndef LV_CONF_H
 #define LV_CONF_H

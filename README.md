@@ -1,4 +1,4 @@
-# LifeKnob
+# Tablestone
 
 A fast life/counter tracker for tabletop games, as custom firmware for the
 Waveshare ESP32-S3 Knob Touch LCD 1.8 (360×360 round display, knob, touch, haptics).

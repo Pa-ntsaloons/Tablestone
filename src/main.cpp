@@ -1,4 +1,4 @@
-// LifeKnob â€” fast standalone life tracker for the Waveshare ESP32-S3 Knob Touch LCD 1.8.
+// Tablestone â€” fast standalone life tracker for the Waveshare ESP32-S3 Knob Touch LCD 1.8.
 #include <Arduino.h>
 #include <Wire.h>
 #include <lvgl.h>
@@ -21,7 +21,7 @@ static bool s_dispOk, s_touchOk, s_hapOk, s_verbose;
 static uint32_t s_bootMs;
 
 static void printStatus() {
-  Serial.printf("LifeKnob boot=%lums display=%d touch=%d haptic=%d bat=%umV (%u%%) psram=%u heap=%u game=%s players=%u link=%u seat=%u\n",
+  Serial.printf("Tablestone boot=%lums display=%d touch=%d haptic=%d bat=%umV (%u%%) psram=%u heap=%u game=%s players=%u link=%u seat=%u\n",
                 (unsigned long)s_bootMs, s_dispOk, s_touchOk, s_hapOk, power_mv(), power_pct(), ESP.getPsramSize(),
                 ESP.getFreeHeap(), game.s.magic == Game::MAGIC ? PRESETS[game.s.preset].name : "-", game.s.nPlayers, settings.linkMode, settings.seatMask);
   {

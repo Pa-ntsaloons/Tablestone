@@ -1,4 +1,4 @@
-// LifeKnob UI: knob-first. Rotate = change value, tap = select / cycle, swipe = switch player / view,
+// Tablestone UI: knob-first. Rotate = change value, tap = select / cycle, swipe = switch player / view,
 // long-press = menu. Everything runs on one thread (Arduino loop), no locking needed.
 #include "ui.h"
 #include <Arduino.h>
