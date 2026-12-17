@@ -1,0 +1,46 @@
+// Dial-to-dial sync over ESP-NOW (no router). One Host dial owns the game; Join dials pick a table,
+// prove the PIN if it has one, then send their changes to the host and mirror what it broadcasts.
+#pragma once
+#include <stdint.h>
+#include "app/game.h"
+
+enum LinkMode : uint8_t { LINK_OFF = 0, LINK_HOST = 1, LINK_JOIN = 2 };
+enum LinkEvents : uint8_t { LINK_CHANGED = 1, LINK_STRUCTURAL = 2 };
+enum JoinState : uint8_t { JS_IDLE, JS_SCANNING, JS_JOINING, JS_JOINED, JS_REJECTED };
+constexpr int PIN_LEN = 8;     // incl. terminator; PINs are 4 digits
+
+struct TableInfo {
+  uint8_t mac[6];
+  char name[NAME_LEN];
+  bool locked;
+  uint8_t preset, nPlayers;
+  uint32_t lastSeen;
+};
+
+void link_set_identity(const char* dialName, const char* hostPin);   // this dial's name; PIN when hosting
+void link_begin(Game* g, uint8_t mode, uint8_t seatMask);
+void link_set_seat(uint8_t seatMask);
+uint8_t link_poll(uint32_t now);                 // returns LinkEvents bits
+
+// Call after every local change that was applied to the Game.
+void link_local_change(uint8_t player, uint8_t field, int16_t delta, uint32_t now);
+void link_local_abs(uint8_t field, uint8_t value, uint32_t now);   // F_MONARCH / F_DAYNIGHT absolute
+void link_local_turn(uint8_t player, uint8_t kind, uint32_t now);   // kind: 1 start, 2 pass, 3 stop
+void link_new_game();                            // host: a new game was started locally
+void link_local_name(uint8_t player);            // a player name was changed locally
+
+// Join side
+int link_tables(TableInfo* out, int max);        // tables (hosts) heard recently
+void link_join(const uint8_t* mac, const char* pin);
+void link_forget();
+const char* link_join_pin();                     // PIN used for the current table (kept when taking over)                              // leave: forget the remembered table
+uint8_t link_join_state();
+const char* link_host_name();
+
+uint8_t link_mode();
+bool link_connected();                           // join: joined and hearing the host; host: always
+int link_peers();                                // host: joined dials heard recently
+void link_status(char* out, int n);
+// Which dial controls player i: 0 = nobody, 1 = host, 2.. = joined dials. Name of that dial or nullptr.
+uint8_t link_owner(uint8_t player);
+const char* link_owner_name(uint8_t player);
