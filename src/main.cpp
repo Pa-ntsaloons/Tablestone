@@ -58,6 +58,11 @@ static void defaultSettings(Settings& s) {
 static void handleSerial(char c, uint32_t now) {
   switch (c) {
     case 's': printStatus(); break;
+    case 'z': {   // haptic test: report the setting and driver status, then buzz
+      Serial.printf("haptics setting=%u driver=%d status=0x%02X\n", settings.haptics, s_hapOk, haptic_status());
+      haptic(Buzz::Alert);
+      break;
+    }
     case 'v': s_verbose = !s_verbose; Serial.printf("verbose=%d\n", s_verbose); break;
     case '+': ui_knob(1, now); break;
     case '-': ui_knob(-1, now); break;

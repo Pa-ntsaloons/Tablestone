@@ -56,3 +56,5 @@ void haptic(Buzz b) {
   Wire.endTransmission();
   wr(0x0C, 0x01);   // GO
 }
+
+int haptic_status() { return rd(0x00); }
