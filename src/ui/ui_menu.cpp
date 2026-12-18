@@ -4,7 +4,7 @@
 
 enum MenuId : uint8_t { M_BACK, M_VIEW, M_UNDO, M_HISTORY, M_MONARCH, M_DAYNIGHT, M_RESTART, M_NEW, M_BRIGHT, M_HAPTIC,
                         M_FACE, M_DIM, M_BATT, M_LINK, M_SEAT, M_LEAVE, M_DIALNAME, M_PIN, M_SETTINGS, M_ADDDIAL,
-                        M_TAKEOVER, M_SOLO, M_FINDTABLE, M_NAMES, M_ROLL, M_PASS, M_ENDTURNS, M_TURNLIMIT, M_TIMER };
+                        M_TAKEOVER, M_SOLO, M_FINDTABLE, M_NAMES, M_ROLL, M_PASS, M_ENDTURNS, M_TURNLIMIT, M_TIMER, M_DICE };
 
 static struct {
   Wheel wheel;
@@ -50,6 +50,7 @@ static void menuItem(int i, char* out, int n) {
       break;
     }
     case M_HISTORY: snprintf(out, n, "History (%d)", G->s.logCount); break;
+    case M_DICE: snprintf(out, n, "Roll dice"); break;
     case M_MONARCH:
       if (G->s.monarch == G->s.sel) snprintf(out, n, "Monarch: remove");
       else snprintf(out, n, "Monarch: P%d", G->s.sel + 1);
@@ -151,6 +152,7 @@ void showMenu(bool settingsOnly) {
   if (multi) add(M_VIEW);
   add(M_UNDO);
   add(M_HISTORY);
+  add(M_DICE);
   if (multi) {
     if (turns) add(M_PASS);
     add(M_ROLL);
@@ -246,6 +248,7 @@ static void menuTap(uint32_t now, int forceId) {
     case M_VIEW: gv.view = gv.view == View::Arena ? View::Solo : View::Arena; showGame(); return;
     case M_UNDO: undoLast(now); break;
     case M_HISTORY: showHistory(); return;
+    case M_DICE: showDice(true); return;
     case M_MONARCH: G->setMonarch(G->s.sel, now); link_local_abs(F_MONARCH, G->s.monarch, now); break;
     case M_DAYNIGHT: G->cycleDayNight(now); link_local_abs(F_DAYNIGHT, G->s.dayNight, now); break;
     case M_LINK: break;   // status only

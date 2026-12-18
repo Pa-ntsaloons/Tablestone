@@ -1,0 +1,174 @@
+// Dice roller: pick any mix of d4 / d6 / d8 / d10 / d12 / d20 / d100 around the edge, roll them all at once.
+// Tap a die to pick it (and add one), turn the knob for how many; tap the centre to roll, Reset clears.
+#include "ui_internal.h"
+
+constexpr int ND = 7, DMAX = 10;                  // die types, most of one type
+static const uint8_t SIDES[ND] = {4, 6, 8, 10, 12, 20, 100};
+static const uint32_t DCOL[ND] = {0xE0533D, 0xF5A524, 0xE8D23A, 0x4ADE80, 0x3E8BFF, 0xA970FF, 0xE85AAE};
+constexpr int CHIP_R = 138, CHIP = 64, HUB = 184, RESET_A = 90;   // reset sits at the bottom
+constexpr uint32_t ROLL_MS = 650, FLICK_MS = 60;
+
+static float chipAngle(int k) { return RESET_A + 45.0f * (k + 1); }   // k = ND is the reset button
+
+static struct {
+  uint8_t count[ND] = {};
+  uint8_t sel = 5;                                 // d20 to start with
+  uint8_t res[ND][DMAX];
+  int total = -1;                                  // -1: not rolled since the dice changed
+  bool fromMenu = false;
+  uint32_t rollAt = 0, lastFlick = 0;              // rolling animation
+  lv_obj_t* chip[ND + 1];
+  lv_obj_t* name[ND];
+  lv_obj_t* cnt[ND];
+  lv_obj_t *hub, *big, *line, *hint;
+} dc;
+
+static int diceCount() { int n = 0; for (int k = 0; k < ND; k++) n += dc.count[k]; return n; }
+static int rollOne(int k) { return 1 + esp_random() % SIDES[k]; }
+
+// "2d6 + d20", or each die's numbers after a roll: "d6 3 5  d20 17".
+static void describe(char* out, int n, bool results) {
+  int l = 0;
+  out[0] = 0;
+  for (int k = 0; k < ND && l < n - 1; k++) {
+    if (!dc.count[k]) continue;
+    if (!results) {
+      if (l) l += snprintf(out + l, n - l, " + ");
+      if (dc.count[k] > 1) l += snprintf(out + l, n - l, "%d", dc.count[k]);   // "d20", not "1d20"
+      l += snprintf(out + l, n - l, "d%d", SIDES[k]);
+      continue;
+    }
+    l += snprintf(out + l, n - l, l ? "   d%d:" : "d%d:", SIDES[k]);
+    for (int j = 0; j < dc.count[k] && l < n - 1; j++) l += snprintf(out + l, n - l, " %d", dc.res[k][j]);
+  }
+}
+
+static void diceRefresh() {
+  for (int k = 0; k < ND; k++) {
+    bool on = dc.count[k] > 0, s = k == dc.sel;
+    lv_color_t c = lv_color_hex(DCOL[k]);
+    lv_obj_set_style_bg_color(dc.chip[k], on ? lv_color_mix(c, lv_color_black(), 150) : lv_color_hex(0x1A1A1A), 0);
+    lv_obj_set_style_border_width(dc.chip[k], s ? 3 : on ? 2 : 0, 0);
+    lv_obj_set_style_border_color(dc.chip[k], s ? C_TXT : c, 0);
+    setColor(dc.name[k], on || s ? C_TXT : C_MUTED);
+    char b[8];
+    if (on) snprintf(b, sizeof b, "x%d", dc.count[k]); else b[0] = 0;
+    setText(dc.cnt[k], b);
+  }
+  char t[200];
+  bool rolled = dc.total >= 0;
+  int n = diceCount();
+  if (rolled) {
+    lv_obj_set_style_text_font(dc.big, numFont(dc.total, false), 0);
+    snprintf(t, sizeof t, "%d", dc.total);
+    setText(dc.big, t);
+    describe(t, sizeof t, true);
+  } else {
+    lv_obj_set_style_text_font(dc.big, &lv_font_montserrat_28, 0);
+    setText(dc.big, n ? "ROLL" : "DICE");
+    if (n) describe(t, sizeof t, false);
+    else cpyStr(t, "tap a die, turn for more", sizeof t);
+  }
+  setText(dc.line, t);
+  setColor(dc.big, rolled || n ? C_TXT : C_MUTED);
+  setText(dc.hint, rolled && !dc.rollAt ? "tap to roll again" : "");
+}
+
+void showDice(bool fromMenu) {
+  cur = Scr::Dice;
+  newRoot();
+  dc.fromMenu = fromMenu;
+  dc.rollAt = 0;
+  for (int k = 0; k <= ND; k++) {
+    float a = chipAngle(k) * DEG_TO_RAD;
+    int x = (int)lroundf(CHIP_R * cosf(a)), y = (int)lroundf(CHIP_R * sinf(a));
+    dc.chip[k] = roundBtn(root, x, y, CHIP, lv_color_hex(0x1A1A1A));
+    if (k == ND) {   // reset
+      lv_obj_set_style_bg_color(dc.chip[k], lv_color_hex(0x5A1E1E), 0);
+      label(dc.chip[k], &lv_font_montserrat_14, C_TXT, 0, -8, LV_SYMBOL_REFRESH);
+      label(dc.chip[k], &lv_font_montserrat_14, C_TXT, 0, 10, "Reset");
+      continue;
+    }
+    char b[8];
+    snprintf(b, sizeof b, "d%d", SIDES[k]);
+    dc.name[k] = label(dc.chip[k], SIDES[k] >= 100 ? &lv_font_montserrat_14 : &lv_font_montserrat_20, C_MUTED, 0, -6, b);
+    dc.cnt[k] = label(dc.chip[k], &lv_font_montserrat_14, C_ACCENT, 0, 16, "");
+  }
+  dc.hub = roundBtn(root, 0, 0, HUB, lv_color_hex(0x0C0C0C));
+  lv_obj_set_style_border_width(dc.hub, 2, 0);
+  lv_obj_set_style_border_color(dc.hub, lv_color_hex(0x2A2A2A), 0);
+  dc.big = label(dc.hub, &lv_font_montserrat_28, C_TXT, 0, -22, "");
+  dc.line = label(dc.hub, &lv_font_montserrat_14, C_MUTED, 0, 40, "");
+  lv_obj_set_width(dc.line, 150);
+  lv_obj_set_height(dc.line, 36);
+  lv_label_set_long_mode(dc.line, LV_LABEL_LONG_DOT);
+  dc.hint = label(dc.hub, &lv_font_montserrat_14, C_FAINT, 0, 70, "");
+  diceRefresh();
+}
+
+static void changed() { dc.total = -1; dc.rollAt = 0; diceRefresh(); }
+
+static void setCount(int k, int v) {
+  v = v < 0 ? 0 : v > DMAX ? DMAX : v;
+  if (v == dc.count[k]) { haptic(Buzz::Edge); return; }
+  dc.count[k] = v;
+  haptic(Buzz::Tick);
+  changed();
+}
+
+static void rollAll(uint32_t now, bool final) {
+  int t = 0;
+  for (int k = 0; k < ND; k++)
+    for (int j = 0; j < dc.count[k]; j++) t += dc.res[k][j] = rollOne(k);
+  dc.total = t;
+  if (final) dc.rollAt = 0;
+  dc.lastFlick = now;
+  diceRefresh();
+}
+
+static void startRolling(uint32_t now) {
+  if (!diceCount()) {   // nothing picked: roll one of the highlighted die
+    dc.count[dc.sel] = 1;
+  }
+  dc.rollAt = now;
+  haptic(Buzz::Press);
+  rollAll(now, false);
+}
+
+void diceTick(uint32_t now) {
+  if (!dc.rollAt) return;
+  if (now - dc.rollAt >= ROLL_MS) { rollAll(now, true); haptic(Buzz::Long); return; }
+  if (now - dc.lastFlick >= FLICK_MS) { rollAll(now, false); haptic(Buzz::Tick); }
+}
+
+void diceKnob(int d) {
+  if (dc.rollAt) return;
+  setCount(dc.sel, dc.count[dc.sel] + d);
+}
+
+static void diceBack() {
+  haptic(Buzz::Long);
+  if (dc.fromMenu) showMenu(); else showStart();
+}
+
+void diceGesture(const GestEvt& e, uint32_t now) {
+  if (isBack(e)) { diceBack(); return; }
+  if (e.g != Gest::Tap || dc.rollAt) return;
+  if (touchDist(e.x, e.y) < HUB / 2) { startRolling(now); return; }
+  int k = nearestAngle(touchAngle(e.x, e.y), ND + 1, chipAngle);
+  if (k == ND) {   // reset
+    bool any = diceCount() || dc.total >= 0;
+    memset(dc.count, 0, sizeof dc.count);
+    haptic(any ? Buzz::Press : Buzz::Edge);
+    changed();
+    return;
+  }
+  if (k != dc.sel) {   // pick it; a die nobody had picked gets one
+    dc.sel = k;
+    haptic(Buzz::Press);
+    if (!dc.count[k]) { dc.count[k] = 1; changed(); }
+    else diceRefresh();
+    return;
+  }
+  setCount(k, dc.count[k] + 1);   // tapping the picked die again adds another
+}

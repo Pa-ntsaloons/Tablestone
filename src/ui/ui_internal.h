@@ -22,7 +22,7 @@ extern lv_obj_t* root;           // the current screen's container (replaced by 
 extern uint32_t lastDetentMs;    // when the knob last moved (fast turning = bigger steps)
 extern Roster roster;            // saved player names
 
-enum class Scr : uint8_t { Start, Multi, Joining, Setup, Game, Menu, History, Names, Keys, Seats, Wait };
+enum class Scr : uint8_t { Start, Multi, Joining, Setup, Game, Menu, History, Names, Keys, Seats, Wait, Dice };
 extern Scr cur;
 
 // ---------------------------------------------------------------- palette
@@ -189,3 +189,9 @@ void showWaiting();
 bool joinedHasSeats();
 void joinedEnterGame(bool newGame);
 void waitGesture(const GestEvt& e, uint32_t now);
+
+// ---------------------------------------------------------------- dice roller (ui_dice.cpp)
+void showDice(bool fromMenu);                  // Back returns to the in-game menu, or else home
+void diceKnob(int d);
+void diceGesture(const GestEvt& e, uint32_t now);
+void diceTick(uint32_t now);

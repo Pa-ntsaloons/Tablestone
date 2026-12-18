@@ -142,6 +142,7 @@ void ui_knob(int d, uint32_t now) {
     case Scr::Keys: keysKnob(d); break;
     case Scr::Seats: seatsKnob(d); break;
     case Scr::Wait: break;
+    case Scr::Dice: diceKnob(d); break;
     case Scr::Start:
     case Scr::Multi: homeKnob(d); break;
     case Scr::Joining: joinKnob(d); break;
@@ -150,7 +151,8 @@ void ui_knob(int d, uint32_t now) {
 }
 
 bool ui_wants_drag() {
-  return (cur != Scr::Game && cur != Scr::Keys && cur != Scr::Start && cur != Scr::Multi) || damageOpen();
+  return (cur != Scr::Game && cur != Scr::Keys && cur != Scr::Start && cur != Scr::Multi &&
+          cur != Scr::Dice) || damageOpen();
 }
 
 void ui_gesture(const GestEvt& e, uint32_t now) {
@@ -174,6 +176,7 @@ void ui_gesture(const GestEvt& e, uint32_t now) {
     case Scr::Joining: joinGesture(e, now); break;
     case Scr::Seats: seatsGesture(e, now); break;
     case Scr::Wait: waitGesture(e, now); break;
+    case Scr::Dice: diceGesture(e, now); break;
   }
 }
 
@@ -202,6 +205,7 @@ void ui_tick(uint32_t now) {
     else if (cur == Scr::Wait && !link_host_busy()) showGame();   // the host went back to the game
   }
   gameTick(now);
+  if (cur == Scr::Dice) diceTick(now);
   if (!dimmed && S->dimMinutes && now - lastInputMs > S->dimMinutes * 60000UL) {
     dimmed = true;
     ui_apply_brightness();

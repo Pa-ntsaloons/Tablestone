@@ -6,13 +6,13 @@ struct Sec { const char* icon; const char* title; const char* sub; uint32_t colo
 enum SecKind : uint8_t { SEC_HOME, SEC_MULTI, SEC_LOCK };
 
 static struct {
-  Sec it[4];
+  Sec it[5];
   int n = 0, hl = 0;
   uint8_t kind = SEC_HOME;
-  lv_obj_t* arcs[4];
+  lv_obj_t* arcs[5];
 } sx;
 
-static float secAngle(int k) { return sx.n == 2 ? (k == 0 ? 270.0f : 90.0f) : 270.0f + k * 90.0f; }
+static float secAngle(int k) { return sx.n == 2 ? (k == 0 ? 270.0f : 90.0f) : 270.0f + k * 360.0f / sx.n; }
 
 static void secRefresh() {
   for (int k = 0; k < sx.n; k++) {
@@ -68,11 +68,12 @@ void startMode(uint8_t mode) {
 void showStart() {
   cur = Scr::Start;
   bool haveGame = G->s.magic == Game::MAGIC;
-  sx.n = 4;
+  sx.n = 5;
   sx.it[0] = {LV_SYMBOL_PLAY, "Single dial", nullptr, 0x3E8BFF, true};
   sx.it[1] = {LV_SYMBOL_WIFI, "Multi-dial", nullptr, 0x30C37A, true};
   sx.it[2] = {LV_SYMBOL_SETTINGS, "Settings", nullptr, 0x707070, true};
   sx.it[3] = {LV_SYMBOL_LOOP, "Resume", haveGame ? PRESETS[G->s.preset].name : "no game", 0xF5A524, haveGame};
+  sx.it[4] = {LV_SYMBOL_SHUFFLE, "Dice", nullptr, 0xA970FF, true};
   sx.hl = S->linkMode != LINK_OFF ? 1 : 0;
   sx.kind = SEC_HOME;
   secBuild(S->dialName);
@@ -111,6 +112,7 @@ static void secActivate(int k) {
         case 1: showMulti(); break;
         case 2: showSettings(false); break;
         case 3: showGame(); break;
+        case 4: showDice(false); break;
       }
       break;
     case SEC_MULTI:
