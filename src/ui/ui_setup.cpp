@@ -4,6 +4,14 @@
 
 LV_IMG_DECLARE(logo_magic);
 LV_IMG_DECLARE(logo_lorcana);
+LV_IMG_DECLARE(logo_yugioh);
+LV_IMG_DECLARE(logo_rift);
+LV_IMG_DECLARE(logo_fab);
+LV_IMG_DECLARE(logo_swu);
+LV_IMG_DECLARE(logo_sorcery);
+LV_IMG_DECLARE(logo_pal);
+LV_IMG_DECLARE(logo_onepiece);
+LV_IMG_DECLARE(logo_custom);
 
 enum { PG_GAME, PG_PLAYERS, PG_DIALS, PG_WHO, PG_START, PG_TURNS, PG_COUNT };
 constexpr int MAXDIALS = 1 + 8;   // this dial + joined dials
@@ -97,6 +105,14 @@ static const lv_img_dsc_t* presetIcon(int i, uint32_t* tint) {
   switch (i) {
     case PS_MTG20: case PS_CMDR: *tint = 0xF06A1E; return &logo_magic;
     case PS_LORCANA: *tint = 0xE8C878; return &logo_lorcana;
+    case PS_YGO: *tint = 0xD4A537; return &logo_yugioh;
+    case PS_RIFT: *tint = 0x9B7CF4; return &logo_rift;
+    case PS_FAB: *tint = 0xD8283C; return &logo_fab;
+    case PS_SWU: *tint = 0x4FA3FF; return &logo_swu;
+    case PS_SORCERY: *tint = 0x8FBF5A; return &logo_sorcery;
+    case PS_PAL: *tint = 0x5BC0EB; return &logo_pal;
+    case PS_OP: *tint = 0xE8453A; return &logo_onepiece;
+    case PS_CUSTOM: *tint = 0xB0B0B0; return &logo_custom;
     default: return nullptr;
   }
 }

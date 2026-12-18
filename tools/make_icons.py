@@ -112,6 +112,96 @@ def lorcana():
     return im
 
 
+def yugioh():
+    im, d = canvas()
+    d.polygon([(80, 6), (154, 146), (6, 146)], fill=255)          # pyramid
+    for y in (62, 104):                                            # stepped bands
+        d.rectangle([0, y, 160, y + 7], fill=0)
+    d.polygon([(80, 82), (100, 126), (60, 126)], fill=0)           # doorway
+    return im
+
+
+def riftbound():
+    im, d = canvas()
+    d.polygon([(80, 4), (140, 80), (80, 156), (20, 80)], fill=255)   # crystal
+    d.polygon([(84, 4), (70, 52), (94, 84), (64, 120), (80, 156), (74, 156), (54, 120), (82, 84), (58, 52), (76, 4)],
+              fill=0)                                                # the rift through it
+    return im
+
+
+def fab():
+    im, d = canvas()
+    d.ellipse([22, 56, 138, 156], fill=255)                          # blood drop
+    d.polygon([(80, 2), (26, 96), (134, 96)], fill=255)
+    d.polygon([(80, 30), (90, 46), (90, 118), (70, 118), (70, 46)], fill=0)   # sword blade
+    d.rectangle([50, 112, 110, 122], fill=0)                         # guard
+    d.rectangle([75, 122, 85, 146], fill=0)                          # grip
+    return im
+
+
+def swu():
+    im, d = canvas()
+    d.ellipse([36, 36, 124, 124], fill=255)                          # planet
+    ring = Image.new("L", (B, B), 0)
+    rd = ImageDraw.Draw(ring)
+    rd.ellipse([2, 62, 158, 98], outline=255, width=12)
+    ring = ring.rotate(-22, resample=Image.BICUBIC, center=(80, 80))
+    gap = Image.new("L", (B, B), 0)                                  # dark edge where the ring crosses the planet
+    gd = ImageDraw.Draw(gap)
+    gd.ellipse([-6, 54, 166, 106], outline=255, width=28)
+    gap = gap.rotate(-22, resample=Image.BICUBIC, center=(80, 80))
+    px, gp, rp = im.load(), gap.load(), ring.load()
+    for y in range(B):
+        for x in range(B):
+            if gp[x, y] > 128 and y > 80 - (x - 80) * 0.4 - 4 and px[x, y]:
+                px[x, y] = 0
+            if rp[x, y] > px[x, y] and not (y < 80 - (x - 80) * 0.4 and (x - 80) ** 2 + (y - 80) ** 2 < 46 ** 2):
+                px[x, y] = rp[x, y]
+    return im
+
+
+def sorcery():
+    im, d = canvas()
+    d.ellipse([10, 14, 142, 146], fill=255)                          # crescent moon
+    d.ellipse([44, 2, 166, 124], fill=0)
+    pts = []
+    for i in range(10):                                              # star in its hollow
+        a = -math.pi / 2 + i * math.pi / 5
+        r = 30 if i % 2 == 0 else 12
+        pts.append((112 + r * math.cos(a), 98 + r * math.sin(a)))
+    d.polygon(pts, fill=255)
+    return im
+
+
+def palworld():
+    im, d = canvas()
+    d.ellipse([38, 76, 122, 150], fill=255)                          # pad
+    for (x, y, r) in ((26, 68, 17), (58, 34, 18), (102, 34, 18), (134, 68, 17)):   # toes
+        d.ellipse([x - r, y - r - 4, x + r, y + r + 4], fill=255)
+    return im
+
+
+def onepiece():
+    im, d = canvas()
+    d.ellipse([4, 92, 156, 138], fill=255)                           # brim
+    d.chord([36, 30, 124, 138], 180, 360, fill=255)                  # crown of the hat
+    d.rectangle([36, 82, 124, 96], fill=0)                           # band
+    d.rectangle([36, 84, 124, 94], fill=0)
+    return im
+
+
+def custom():
+    im, d = canvas()
+    hexa = [(80 + 74 * math.cos(math.radians(a)), 80 + 74 * math.sin(math.radians(a))) for a in range(-90, 270, 60)]
+    d.polygon(hexa, fill=255)                                        # a die (d20 outline)
+    tri = [(80, 34), (122, 106), (38, 106)]
+    d.polygon(tri, fill=0)
+    d.polygon([(80, 48), (110, 100), (50, 100)], fill=255)
+    for (a, b) in (((80, 6), (80, 34)), ((144, 117), (122, 106)), ((16, 117), (38, 106))):
+        d.line([a, b], fill=0, width=8)
+    return im
+
+
 def pointer():
     im, d = canvas()
     d.polygon([(42, 0), (118, 0), (80, 46)], fill=255)   # top part of the image, pointing down
@@ -187,7 +277,8 @@ def damage():
     return im
 
 
-ICONS = [("ico_pointer", pointer), ("logo_magic", magic), ("logo_lorcana", lorcana), ("ico_cmd", shield), ("ico_crown", crown), ("ico_infect", poison), ("ico_energy", energy), ("ico_exp", experience), ("ico_rad", radiation), ("ico_toxic", flask), ("ico_lifelink", lifelink),
+ICONS = [("ico_pointer", pointer), ("logo_magic", magic), ("logo_lorcana", lorcana), ("logo_yugioh", yugioh), ("logo_rift", riftbound), ("logo_fab", fab), ("logo_swu", swu),
+         ("logo_sorcery", sorcery), ("logo_pal", palworld), ("logo_onepiece", onepiece), ("logo_custom", custom), ("ico_cmd", shield), ("ico_crown", crown), ("ico_infect", poison), ("ico_energy", energy), ("ico_exp", experience), ("ico_rad", radiation), ("ico_toxic", flask), ("ico_lifelink", lifelink),
          ("ico_double", double_strike), ("ico_lose", lose), ("ico_drain", drain), ("ico_damage", damage)]
 
 
