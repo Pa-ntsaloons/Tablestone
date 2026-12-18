@@ -719,8 +719,8 @@ void gameTick(uint32_t now) {
 
 void gameSync(uint8_t ev, uint32_t now) {
   if (ev & LINK_STRUCTURAL) {
-    if (cur == Scr::Joining) { haptic(Buzz::Long); showSeats(true); }
-    else if (cur == Scr::Game || cur == Scr::Setup) {
+    if (cur == Scr::Joining || (cur == Scr::Wait && waitingThenSeats())) { haptic(Buzz::Long); showSeats(true); }
+    else if (cur == Scr::Game || cur == Scr::Setup || cur == Scr::Wait) {
       // The host started a new game: this dial names its own players (then the game).
       if (link_mode() == LINK_JOIN && S->seatMask) showNamesForJoin(); else showGame();
     }

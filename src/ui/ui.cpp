@@ -122,6 +122,7 @@ void ui_init(Game* g, Settings* s, bool haveGame) {
   lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
   lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   storage_load_roster(roster);
+  link_set_roster(&roster);
   setupInit();
   gv.view = View::Arena;
   lastInputMs = millis();
@@ -140,6 +141,7 @@ void ui_knob(int d, uint32_t now) {
     case Scr::Names: namesKnob(d); break;
     case Scr::Keys: keysKnob(d); break;
     case Scr::Seats: seatsKnob(d); break;
+    case Scr::Wait: break;
     case Scr::Start:
     case Scr::Multi: homeKnob(d); break;
     case Scr::Joining: joinKnob(d); break;
@@ -171,6 +173,7 @@ void ui_gesture(const GestEvt& e, uint32_t now) {
     case Scr::Multi: homeGesture(e, now); break;
     case Scr::Joining: joinGesture(e, now); break;
     case Scr::Seats: seatsGesture(e, now); break;
+    case Scr::Wait: waitGesture(e, now); break;
   }
 }
 
@@ -188,6 +191,14 @@ void ui_tick(uint32_t now) {
     }
   }
   if (cur == Scr::Joining && joinTick(now)) return;
+  // Host: joined dials wait while a new game is being set up here.
+  if (link_mode() == LINK_HOST)
+    link_set_busy(cur == Scr::Setup || (namingForSetup() && (cur == Scr::Names || cur == Scr::Keys)));
+  // Joined dial: wait for the host's new game; back to the game if it changed its mind.
+  if (link_mode() == LINK_JOIN) {
+    if (link_host_busy() && cur == Scr::Game && !ringOpen() && !damageOpen()) showWaiting(false);
+    else if (cur == Scr::Wait && !link_host_busy()) { if (waitingThenSeats()) showSeats(true); else showGame(); }
+  }
   gameTick(now);
   if (!dimmed && S->dimMinutes && now - lastInputMs > S->dimMinutes * 60000UL) {
     dimmed = true;

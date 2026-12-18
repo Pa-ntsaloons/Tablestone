@@ -22,7 +22,7 @@ extern lv_obj_t* root;           // the current screen's container (replaced by 
 extern uint32_t lastDetentMs;    // when the knob last moved (fast turning = bigger steps)
 extern Roster roster;            // saved player names
 
-enum class Scr : uint8_t { Start, Multi, Joining, Setup, Game, Menu, History, Names, Keys, Seats };
+enum class Scr : uint8_t { Start, Multi, Joining, Setup, Game, Menu, History, Names, Keys, Seats, Wait };
 extern Scr cur;
 
 // ---------------------------------------------------------------- palette
@@ -156,7 +156,8 @@ enum KbMode : uint8_t { KB_PLAYER, KB_DIAL, KB_HOSTPIN, KB_JOINPIN, KB_ROSTER, K
 void showNames(uint8_t player);
 // Name seats in turn (from a playgroup, if given) into names[], then setupNamesDone() (or setupNamesBack()).
 void showNamesForSetup(int group, int players, char (*names)[PNAME_LEN]);
-void showNamesForJoin();          // joined dial, new game from the host: name this dial's players, then the game
+void showNamesForJoin();
+bool namingForSetup();            // the names screens are naming seats for setup          // joined dial, new game from the host: name this dial's players, then the game
 void showRosterManager();
 void showKeys(uint8_t mode, bool fromSettings = false);
 void showJoinPin(const uint8_t* mac, const char* tableName);
@@ -179,3 +180,7 @@ void homeGesture(const GestEvt& e, uint32_t now);
 void joinKnob(int d);
 void joinGesture(const GestEvt& e, uint32_t now);
 bool joinTick(uint32_t now);                   // true if it moved on to another screen
+// Joined dial while the host sets up a new game. thenSeats: just joined, so choose players when it starts.
+void showWaiting(bool thenSeats);
+bool waitingThenSeats();
+void waitGesture(const GestEvt& e, uint32_t now);

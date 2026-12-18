@@ -45,6 +45,11 @@ static bool chainSeat(int p) {
 }
 
 // ---------------------------------------------------------------- roster changes
+static void saveRoster() {
+  storage_save_roster(roster);
+  link_roster_changed();   // hosting: the joined dials get the change too
+}
+
 static bool inGroup(int i, int g) { return (roster.groups[i] >> g) & 1; }
 
 static int groupSize(int g) {
@@ -69,7 +74,7 @@ static int rosterFront(const char* s, uint8_t addGroups) {
   }
   cpyStr(roster.names[0], s, PNAME_LEN);
   roster.groups[0] = bits | addGroups;
-  storage_save_roster(roster);
+  saveRoster();
   return 0;
 }
 
@@ -79,7 +84,7 @@ static void rosterDelete(int i) {
     roster.groups[k] = roster.groups[k + 1];
   }
   roster.count--;
-  storage_save_roster(roster);
+  saveRoster();
 }
 
 // Remove a playgroup; its names stay saved. Higher playgroups move down one bit.
@@ -90,7 +95,7 @@ static void groupDelete(int g) {
   }
   for (int k = g; k < roster.groupCount - 1; k++) memcpy(roster.groupNames[k], roster.groupNames[k + 1], PNAME_LEN);
   roster.groupCount--;
-  storage_save_roster(roster);
+  saveRoster();
 }
 
 static uint8_t groupBit() { return nm.group >= 0 ? 1 << nm.group : 0; }
@@ -253,6 +258,8 @@ void showNamesForSetup(int group, int players, char (*names)[PNAME_LEN]) {
   chainFrom(0);
 }
 
+bool namingForSetup() { return nm.chain == CH_SETUP; }
+
 void showNamesForJoin() {
   nm.chain = CH_JOIN;
   nm.chainGroup = -1;
@@ -335,12 +342,12 @@ static void namesTap() {
     case R_RENAME: nm.kbEdit = nm.edit; showKeys(KB_ROSTER, true); break;
     case R_TOGGLE:
       roster.groups[nm.edit] ^= 1 << r.v;
-      storage_save_roster(roster);
+      saveRoster();
       wheelDraw(nm.wheel);
       break;
     case R_PICK:
       roster.groups[r.v] ^= 1 << nm.group;
-      storage_save_roster(roster);
+      saveRoster();
       wheelDraw(nm.wheel);
       break;
     case R_DELETE: {
@@ -505,7 +512,7 @@ static void keysDone() {
     case KB_PLAYER: assignName(kb.buf); break;
     case KB_ROSTER: {
       int at = nm.kbEdit;
-      if (at >= 0 && at < roster.count) { cpyStr(roster.names[at], kb.buf, PNAME_LEN); storage_save_roster(roster); }
+      if (at >= 0 && at < roster.count) { cpyStr(roster.names[at], kb.buf, PNAME_LEN); saveRoster(); }
       else at = rosterFront(kb.buf, groupBit());
       nm.edit = -1;
       buildRows();
@@ -515,7 +522,7 @@ static void keysDone() {
     case KB_GROUP: {
       if (nm.kbEdit >= 0 && nm.kbEdit < roster.groupCount) {
         cpyStr(roster.groupNames[nm.kbEdit], kb.buf, PNAME_LEN);
-        storage_save_roster(roster);
+        saveRoster();
         buildRows();
         showList(rowOf(R_GRENAME));
         break;
@@ -524,7 +531,7 @@ static void keysDone() {
       int g = roster.groupCount++;
       cpyStr(roster.groupNames[g], kb.buf, PNAME_LEN);
       for (int i = 0; i < roster.count; i++) roster.groups[i] &= ~(1 << g);
-      storage_save_roster(roster);
+      saveRoster();
       nm.group = g;                                     // open the new folder, ready to choose its names
       buildRows();
       showList(rowOf(R_MEMBERS));

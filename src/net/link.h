@@ -50,6 +50,15 @@ const char* link_owner_name(uint8_t player);
 bool link_roll(uint8_t winner);
 uint8_t link_roll_winner();
 
+// Saved names: a host shares its own with joined dials, which add them to theirs.
+struct Roster;
+void link_set_roster(Roster* r);
+void link_roster_changed();                      // host: our saved names changed, share them again
+
+// Host: tell joined dials a new game is being set up (they wait instead of asking for players / names).
+void link_set_busy(bool busy);
+bool link_host_busy();                           // joined dial: our host is setting up a new game
+
 // A dial that was at the table has left: bye = it said so (Leave / stopped hosting), else it went quiet
 // (switched off or out of range). Call until false.
 bool link_take_left(char* name, int n, bool* bye);

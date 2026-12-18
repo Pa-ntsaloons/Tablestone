@@ -9,12 +9,13 @@
 #include "app/storage.h"
 
 static constexpr uint8_t CHANNEL = 6;
-static constexpr uint8_t MAGIC = 0xD1, VER = 6;
+static constexpr uint8_t MAGIC = 0xD1, VER = 7;
 static constexpr int MAXPEERS = 8;
 enum : uint8_t { T_SNAP = 1, T_OP = 2, T_HELLO = 3, T_NAMES = 4, T_NAMEOP = 5, T_BEACON = 6, T_JOIN = 7, T_ACK = 8,
-                 T_DIALS = 9, T_BYE = 10 };
+                 T_DIALS = 9, T_BYE = 10, T_RGROUPS = 11, T_RNAMES = 12 };
 enum : uint8_t { ACK_BADPIN = 0, ACK_OK = 1, ACK_REJOIN = 2 };
 
+constexpr int RPART = 8;   // saved names per roster message
 #pragma pack(push, 1)
 struct Hdr { uint8_t magic, ver, type, mask; uint16_t seq; };   // mask = sender's controlled players
 struct PlayerC { int16_t life, poison; int16_t cmd[MAXP][2]; int16_t ctr[NCTR]; };
@@ -29,6 +30,7 @@ struct Snap {
   uint16_t turnNum, turnSecs;
   uint8_t timerCfg;
   uint8_t rollId, rollWinner;   // a new rollId = every dial spins the arrow onto rollWinner
+  uint8_t busy;                 // 1 = the host is setting up a new game (this one is about to be replaced)
 };
 struct Names { Hdr h; uint16_t gameId; char name[MAXP][PNAME_LEN]; };
 struct NameOp { Hdr h; uint8_t player; uint16_t opId; char name[PNAME_LEN]; };
@@ -37,6 +39,10 @@ struct Beacon { Hdr h; uint8_t locked, preset, nPlayers; uint16_t gameId; char n
 struct Join { Hdr h; char pin[PIN_LEN]; char name[NAME_LEN]; };
 struct Ack { Hdr h; uint8_t result; };
 struct Hello { Hdr h; char name[NAME_LEN]; };
+// The host's saved names and playgroups, shared with joined dials (added to theirs): group names first, then
+// the names RPART at a time with the playgroups each is in.
+struct RGroups { Hdr h; uint8_t groupCount; char name[GROUPS_N][PNAME_LEN]; };
+struct RNames { Hdr h; uint8_t first, n; char name[RPART][PNAME_LEN]; uint8_t groups[RPART]; };
 struct Dials { Hdr h; char name[1 + MAXPEERS][NAME_LEN]; };   // [0] = host, [1+k] = peer slot k
 #pragma pack(pop)
 static_assert(sizeof(Snap) <= ESP_NOW_MAX_DATA_LEN, "snapshot too big for one ESP-NOW frame");
@@ -65,6 +71,12 @@ static Peer s_peers[MAXPEERS];
 static bool s_snapPending = false, s_namesPending = false, s_dialsPending = false;
 static uint8_t s_rollId = 0, s_rollWinner = 0;   // host: last roll announced; joiner: last roll seen
 static bool s_rollKnown = false;                 // joiner: has a snapshot told us the current rollId yet?
+static bool s_busy = false;                      // host: setting up a new game; joiner: the host said so
+static Roster* s_roster = nullptr;               // this dial's saved names (shared by a host, merged by a joiner)
+static int s_rosterTx = -1;                      // host: next roster message to send (-1 = none)
+static uint32_t s_lastRosterTx = 0;
+static char s_hostGroups[GROUPS_N][PNAME_LEN];   // joiner: the host's playgroup names, by its group number
+static uint8_t s_hostGroupCount = 0;
 // Broadcasts get no radio retries, so each change is sent again shortly after (a lost frame costs ~100 ms, not a
 // whole heartbeat). The last repeat also lands after a joiner's own-change quiet window (JOIN_QUIET_MS).
 static uint8_t s_snapRepeats = 0;
@@ -149,6 +161,7 @@ void link_begin(Game* g, uint8_t mode, uint8_t seat) {
   stop();
   s_leftN = 0;
   s_wasConnected = false;
+  s_busy = false;
   s_mode = mode;
   memset(s_peers, 0, sizeof s_peers);
   memset(s_owner, 0, sizeof s_owner);
@@ -200,9 +213,72 @@ static void sendSnap(uint32_t now) {
   s.turn = G->s.turn; s.first = G->s.first; s.turnNum = G->s.turnNum; s.timerCfg = G->s.timerCfg;
   s.turnSecs = (uint16_t)(G->turnSecs() > 65535 ? 65535 : G->turnSecs());
   s.rollId = s_rollId; s.rollWinner = s_rollWinner;
+  s.busy = s_busy;
   esp_now_send(BCAST, (const uint8_t*)&s, sizeof s);
   s_lastSnapTx = now;
   s_snapPending = false;
+}
+
+// Host: one roster message per call (0 = playgroup names, then the names RPART at a time).
+static void sendRosterPart(uint32_t now) {
+  s_lastRosterTx = now;
+  if (!s_roster) { s_rosterTx = -1; return; }
+  if (s_rosterTx == 0) {
+    RGroups m;
+    memset(&m, 0, sizeof m);
+    hdr(m.h, T_RGROUPS);
+    m.groupCount = s_roster->groupCount;
+    memcpy(m.name, s_roster->groupNames, sizeof m.name);
+    esp_now_send(BCAST, (const uint8_t*)&m, sizeof m);
+    s_rosterTx = s_roster->count ? 1 : -1;
+    return;
+  }
+  int first = (s_rosterTx - 1) * RPART;
+  RNames m;
+  memset(&m, 0, sizeof m);
+  hdr(m.h, T_RNAMES);
+  m.first = first;
+  m.n = s_roster->count - first < RPART ? s_roster->count - first : RPART;
+  for (int i = 0; i < m.n; i++) {
+    memcpy(m.name[i], s_roster->names[first + i], PNAME_LEN);
+    m.groups[i] = s_roster->groups[first + i];
+  }
+  esp_now_send(BCAST, (const uint8_t*)&m, sizeof m);
+  s_rosterTx = first + RPART < s_roster->count ? s_rosterTx + 1 : -1;
+}
+
+// Joiner: add the host's names (and their playgroups, matched by name) to ours. Nothing is removed.
+static void mergeRosterNames(const RNames* m) {
+  if (!s_roster) return;
+  Roster& r = *s_roster;
+  bool changed = false;
+  for (int k = 0; k < m->n && k < RPART; k++) {
+    char nm[PNAME_LEN]; memcpy(nm, m->name[k], PNAME_LEN); nm[PNAME_LEN - 1] = 0;
+    if (!nm[0]) continue;
+    int at = -1;
+    for (int i = 0; i < r.count; i++) if (!strcmp(r.names[i], nm)) at = i;
+    if (at < 0) {
+      if (r.count >= ROSTER_N) continue;
+      at = r.count++;
+      memcpy(r.names[at], nm, PNAME_LEN);
+      r.groups[at] = 0;
+      changed = true;
+    }
+    for (int hg = 0; hg < s_hostGroupCount; hg++) {
+      if (!((m->groups[k] >> hg) & 1)) continue;
+      int lg = -1;
+      for (int g = 0; g < r.groupCount; g++) if (!strcmp(r.groupNames[g], s_hostGroups[hg])) lg = g;
+      if (lg < 0) {
+        if (r.groupCount >= GROUPS_N) continue;
+        lg = r.groupCount++;
+        memcpy(r.groupNames[lg], s_hostGroups[hg], PNAME_LEN);
+        for (int i = 0; i < r.count; i++) r.groups[i] &= ~(1 << lg);
+        changed = true;
+      }
+      if (!((r.groups[at] >> lg) & 1)) { r.groups[at] |= 1 << lg; changed = true; }
+    }
+  }
+  if (changed) storage_save_roster(r);
 }
 
 static void sendNames(uint32_t now) {
@@ -296,6 +372,7 @@ static uint8_t hostHandle(const Rx& r, uint32_t now) {
     cpyName(p->name, j->name);
     sendAck(r.mac, ACK_OK);
     s_snapPending = s_namesPending = s_dialsPending = true;
+    s_rosterTx = 0;   // share our saved names with it
     return LINK_CHANGED;
   }
   Peer* peer = findPeer(r.mac);
@@ -422,6 +499,14 @@ static uint8_t joinHandle(const Rx& r, uint32_t now) {
     return 0;
   }
   if (memcmp(s_host, r.mac, 6)) return 0;   // everything below must come from our table's host
+  if (h->type == T_RGROUPS && r.len >= (int)sizeof(RGroups)) {
+    const RGroups* m = (const RGroups*)r.data;
+    s_hostGroupCount = m->groupCount <= GROUPS_N ? m->groupCount : 0;
+    memcpy(s_hostGroups, m->name, sizeof s_hostGroups);
+    for (auto& n : s_hostGroups) n[PNAME_LEN - 1] = 0;
+    return 0;
+  }
+  if (h->type == T_RNAMES && r.len >= (int)sizeof(RNames)) { mergeRosterNames((const RNames*)r.data); return 0; }
   if (h->type == T_BYE) {   // the host stopped hosting
     if (s_jstate == JS_JOINED && s_wasConnected) noteLeft(s_hostName, true);
     s_wasConnected = false;
@@ -484,13 +569,15 @@ static uint8_t joinHandle(const Rx& r, uint32_t now) {
     s_rollId = s->rollId;
     if (s->rollWinner < s->nPlayers) { s_rollWinner = s->rollWinner; rollEv = LINK_ROLL; }
   }
+  uint8_t busyEv = 0;
+  if ((s->busy != 0) != s_busy) { s_busy = s->busy != 0; busyEv = LINK_CHANGED; }
   bool structural = s->gameId != G->s.gameId || s->nPlayers != G->s.nPlayers || s->preset != G->s.preset ||
                     G->s.magic != Game::MAGIC;
   if (structural) {
     G->newGame(s->preset, s->nPlayers, s->start);
     G->s.gameId = s->gameId;
   } else if (now - s_lastLocalOp < JOIN_QUIET_MS) {
-    return rollEv;   // our own change is still in flight; the next snapshot will include it
+    return rollEv | busyEv;   // our own change is still in flight; the next snapshot will include it
   }
   bool ownersChanged = memcmp(s_owner, s->owner, sizeof s_owner) != 0;
   memcpy(s_owner, s->owner, sizeof s_owner);
@@ -513,7 +600,7 @@ static uint8_t joinHandle(const Rx& r, uint32_t now) {
     }
   }
   if (changed) G->dirty = true;
-  return (changed ? LINK_CHANGED : 0) | (structural ? LINK_STRUCTURAL : 0) | rollEv;
+  return (changed ? LINK_CHANGED : 0) | (structural ? LINK_STRUCTURAL : 0) | rollEv | busyEv;
 }
 
 static void sendOp(uint8_t player, uint8_t field, int16_t delta) {
@@ -577,6 +664,8 @@ uint8_t link_poll(uint32_t now) {
     if (G->s.magic != Game::MAGIC) return ev;
     if ((s_dialsPending || now - s_lastDialsTx >= 3000) && now - s_lastSnapTx >= 10) sendDials(now);
     if ((s_namesPending || now - s_lastNamesTx >= 2000) && now - s_lastSnapTx >= 10) sendNames(now);
+    if (s_rosterTx < 0 && link_peers() && now - s_lastRosterTx >= 20000) s_rosterTx = 0;   // now and then
+    if (s_rosterTx >= 0 && now - s_lastRosterTx >= 15 && now - s_lastSnapTx >= 10) sendRosterPart(now);
     if (s_snapPending && now - s_lastSnapTx >= 20) { sendSnap(now); s_snapRepeats = 2; }
     else if (s_snapRepeats && now - s_lastSnapTx >= SNAP_REPEAT_MS[s_snapRepeats - 1]) { sendSnap(now); s_snapRepeats--; }
     else if (now - s_lastSnapTx >= SNAP_HEARTBEAT_MS) sendSnap(now);
@@ -623,6 +712,17 @@ bool link_roll(uint8_t winner) {
 }
 
 uint8_t link_roll_winner() { return s_rollWinner; }
+
+void link_set_roster(Roster* r) { s_roster = r; }
+void link_roster_changed() { if (s_mode == LINK_HOST) s_rosterTx = 0; }
+
+void link_set_busy(bool busy) {
+  if (s_mode != LINK_HOST || busy == s_busy) return;
+  s_busy = busy;
+  s_snapPending = true;
+}
+
+bool link_host_busy() { return s_mode == LINK_JOIN && link_connected() && s_busy; }
 
 bool link_take_left(char* name, int n, bool* bye) {
   if (!s_leftN) return false;
