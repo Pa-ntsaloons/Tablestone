@@ -140,7 +140,9 @@ float touchAngle(int16_t x, int16_t y) { return atan2f((float)(y - LCD_H / 2), (
 int nearestAngle(float a, int n, float (*angleOf)(int k)) {
   int best = 0; float bd = 999;
   for (int k = 0; k < n; k++) {
-    float d = fabsf(fmodf(a - angleOf(k) + 540.0f, 360.0f) - 180.0f);
+    float d = fmodf(a - angleOf(k), 360.0f);   // any angles, even past 360 or negative
+    if (d < 0) d += 360.0f;
+    if (d > 180.0f) d = 360.0f - d;
     if (d < bd) { bd = d; best = k; }
   }
   return best;
