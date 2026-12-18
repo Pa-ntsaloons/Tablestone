@@ -111,7 +111,7 @@ static const lv_img_dsc_t* presetIcon(int i, uint32_t* tint) {
     case PS_SWU: *tint = 0x4FA3FF; return &logo_swu;
     case PS_SORCERY: *tint = 0x8FBF5A; return &logo_sorcery;
     case PS_PAL: *tint = 0x5BC0EB; return &logo_pal;
-    case PS_OP: *tint = 0xE8453A; return &logo_onepiece;
+    case PS_OP: *tint = 0x2EB5B0; return &logo_onepiece;
     case PS_CUSTOM: *tint = 0xB0B0B0; return &logo_custom;
     default: return nullptr;
   }
