@@ -58,6 +58,12 @@ static uint16_t s_seq = 0, s_opId = 0;
 // host state
 static Peer s_peers[MAXPEERS];
 static bool s_snapPending = false, s_namesPending = false, s_dialsPending = false;
+// Broadcasts get no radio retries, so each change is sent again shortly after (a lost frame costs ~100 ms, not a
+// whole heartbeat). The last repeat also lands after a joiner's own-change quiet window (JOIN_QUIET_MS).
+static uint8_t s_snapRepeats = 0;
+static constexpr uint32_t SNAP_REPEAT_MS[2] = {260, 90};   // indexed by repeats left - 1: +90 ms, then +260 ms
+static constexpr uint32_t SNAP_HEARTBEAT_MS = 500;
+static constexpr uint32_t JOIN_QUIET_MS = 200;
 static uint32_t s_lastSnapTx = 0, s_lastNamesTx = 0, s_lastBeaconTx = 0, s_lastDialsTx = 0;
 
 // join state
@@ -410,7 +416,7 @@ static uint8_t joinHandle(const Rx& r, uint32_t now) {
   if (structural) {
     G->newGame(s->preset, s->nPlayers, s->start);
     G->s.gameId = s->gameId;
-  } else if (now - s_lastLocalOp < 350) {
+  } else if (now - s_lastLocalOp < JOIN_QUIET_MS) {
     return 0;   // our own change is still in flight; the next snapshot will include it
   }
   bool ownersChanged = memcmp(s_owner, s->owner, sizeof s_owner) != 0;
@@ -498,7 +504,9 @@ uint8_t link_poll(uint32_t now) {
     if (G->s.magic != Game::MAGIC) return ev;
     if ((s_dialsPending || now - s_lastDialsTx >= 3000) && now - s_lastSnapTx >= 10) sendDials(now);
     if ((s_namesPending || now - s_lastNamesTx >= 2000) && now - s_lastSnapTx >= 10) sendNames(now);
-    if ((s_snapPending && now - s_lastSnapTx >= 25) || now - s_lastSnapTx >= 1000) sendSnap(now);
+    if (s_snapPending && now - s_lastSnapTx >= 20) { sendSnap(now); s_snapRepeats = 2; }
+    else if (s_snapRepeats && now - s_lastSnapTx >= SNAP_REPEAT_MS[s_snapRepeats - 1]) { sendSnap(now); s_snapRepeats--; }
+    else if (now - s_lastSnapTx >= SNAP_HEARTBEAT_MS) sendSnap(now);
   } else if (s_jstate == JS_JOINED && (s_lastHello == 0 || now - s_lastHello >= 2000)) {
     s_lastHello = now;
     Hello m;
