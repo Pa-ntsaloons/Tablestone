@@ -5,7 +5,8 @@
 #include "app/game.h"
 
 enum LinkMode : uint8_t { LINK_OFF = 0, LINK_HOST = 1, LINK_JOIN = 2 };
-enum LinkEvents : uint8_t { LINK_CHANGED = 1, LINK_STRUCTURAL = 2, LINK_ROLL = 4 };   // ROLL: spin to link_roll_winner()
+// ROLL: spin to link_roll_winner(). SEAT: the host gave this dial its players (link_seat()).
+enum LinkEvents : uint8_t { LINK_CHANGED = 1, LINK_STRUCTURAL = 2, LINK_ROLL = 4, LINK_SEAT = 8 };
 enum JoinState : uint8_t { JS_IDLE, JS_SCANNING, JS_JOINING, JS_JOINED, JS_REJECTED };
 constexpr int PIN_LEN = 8;     // incl. terminator; PINs are 4 digits
 
@@ -20,6 +21,11 @@ struct TableInfo {
 void link_set_identity(const char* dialName, const char* hostPin);   // this dial's name; PIN when hosting
 void link_begin(Game* g, uint8_t mode, uint8_t seatMask);
 void link_set_seat(uint8_t seatMask);
+uint8_t link_seat();                             // this dial's players (joined dial: as the host assigned them)
+// Host: the joined dials here now (peer slots), their names, and giving one its players for the next game.
+int link_dials(uint8_t* slots, int max);
+const char* link_dial_name(uint8_t slot);
+void link_assign_seats(uint8_t slot, uint8_t mask);
 uint8_t link_poll(uint32_t now);                 // returns LinkEvents bits
 
 // Call after every local change that was applied to the Game.

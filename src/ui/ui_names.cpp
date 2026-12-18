@@ -29,6 +29,7 @@ static struct {
   int chainGroup = -1;            // ...from this playgroup only (chosen in setup)
   int chainN;                     // setup: players in the game being set up
   char (*chainBuf)[PNAME_LEN];    // setup: where the names go (the game doesn't exist yet)
+  uint8_t chainMask;              // setup: the seats to name (0 = all but those a joined dial runs)
 } nm;
 
 // Naming seats in turn. Setup: before the game starts, into setup's list (a joined dial's players are left to it).
@@ -41,6 +42,7 @@ static const char* seatName(int p) { return nm.chain == CH_SETUP ? nm.chainBuf[p
 static bool chainSeat(int p) {
   if (p < 0 || p >= seatCount()) return false;
   if (nm.chain == CH_JOIN) return mine(p);
+  if (nm.chainMask) return (nm.chainMask >> p) & 1;
   return !(link_mode() == LINK_HOST && link_owner(p) >= 2);   // a joined dial names its own players
 }
 
@@ -250,8 +252,9 @@ static void chainFrom(int p) {
 }
 static void chainNext() { chainFrom(nm.player + 1); }
 
-void showNamesForSetup(int group, int players, char (*names)[PNAME_LEN]) {
+void showNamesForSetup(int group, int players, char (*names)[PNAME_LEN], uint8_t mask) {
   nm.chain = CH_SETUP;
+  nm.chainMask = mask;
   nm.chainGroup = group >= 0 && group < roster.groupCount ? group : -1;
   nm.chainN = players;
   nm.chainBuf = names;
@@ -260,6 +263,15 @@ void showNamesForSetup(int group, int players, char (*names)[PNAME_LEN]) {
 
 bool namingForSetup() { return nm.chain == CH_SETUP; }
 bool namingForJoin() { return nm.chain == CH_JOIN; }
+
+// Names changed on another dial while this one is naming its players: redraw the list, same row highlighted.
+void namesRefresh() {
+  if (cur != Scr::Names || !nm.chain || nm.wheel.idx >= nm.nRows) return;
+  Row r = nm.rows[nm.wheel.idx];
+  buildRows();
+  int f = rowOf(r.k, r.v);
+  showList(f >= 0 ? f : -1);
+}
 
 void showNamesForJoin() {
   nm.chain = CH_JOIN;

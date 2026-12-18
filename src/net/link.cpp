@@ -9,10 +9,10 @@
 #include "app/storage.h"
 
 static constexpr uint8_t CHANNEL = 6;
-static constexpr uint8_t MAGIC = 0xD1, VER = 8;
+static constexpr uint8_t MAGIC = 0xD1, VER = 9;
 static constexpr int MAXPEERS = 8;
 enum : uint8_t { T_SNAP = 1, T_OP = 2, T_HELLO = 3, T_NAMES = 4, T_NAMEOP = 5, T_BEACON = 6, T_JOIN = 7, T_ACK = 8,
-                 T_DIALS = 9, T_BYE = 10, T_RGROUPS = 11, T_RNAMES = 12 };
+                 T_DIALS = 9, T_BYE = 10, T_RGROUPS = 11, T_RNAMES = 12, T_SEAT = 13 };
 enum : uint8_t { ACK_BADPIN = 0, ACK_OK = 1, ACK_REJOIN = 2 };
 
 constexpr int RPART = 8;   // saved names per roster message
@@ -42,6 +42,7 @@ struct Ack { Hdr h; uint8_t result; };
 struct Hello { Hdr h; char name[NAME_LEN]; uint16_t gameId; uint8_t busy; };
 // The host's saved names and playgroups, shared with joined dials (added to theirs): group names first, then
 // the names RPART at a time with the playgroups each is in.
+struct SeatMsg { Hdr h; uint8_t mask; };   // host -> one joined dial: the players it controls
 struct RGroups { Hdr h; uint8_t groupCount; char name[GROUPS_N][PNAME_LEN]; };
 struct RNames { Hdr h; uint8_t first, n; char name[RPART][PNAME_LEN]; uint8_t groups[RPART]; };
 struct Dials { Hdr h; char name[1 + MAXPEERS][NAME_LEN]; };   // [0] = host, [1+k] = peer slot k
@@ -54,6 +55,8 @@ struct Peer {
   uint8_t mac[6]; uint32_t lastSeen; uint16_t lastOp; uint8_t mask; bool used;
   bool active;   // heard within PEER_GONE_MS; going false means it left
   uint16_t gameId; bool busy;   // what its last hello said: the game it has, and whether it's still choosing
+  int16_t assigned;             // players the host gave it (-1 = its own choice); resent until its mask matches
+  uint32_t lastSeatTx;
   char name[NAME_LEN];
 };
 
@@ -196,6 +199,22 @@ void link_begin(Game* g, uint8_t mode, uint8_t seat) {
 }
 
 void link_set_seat(uint8_t seat) { s_seat = seat; s_lastHello = 0; s_snapPending = true; }
+uint8_t link_seat() { return s_seat; }
+
+int link_dials(uint8_t* slots, int max) {
+  int n = 0;
+  if (s_mode != LINK_HOST) return 0;
+  for (int k = 0; k < MAXPEERS && n < max; k++) if (s_peers[k].used && s_peers[k].active) slots[n++] = k;
+  return n;
+}
+
+const char* link_dial_name(uint8_t slot) { return slot < MAXPEERS ? s_peers[slot].name : ""; }
+
+void link_assign_seats(uint8_t slot, uint8_t mask) {
+  if (s_mode != LINK_HOST || slot >= MAXPEERS || !s_peers[slot].used) return;
+  s_peers[slot].assigned = mask;
+  s_peers[slot].lastSeatTx = 0;
+}
 uint8_t link_mode() { return s_mode; }
 uint8_t link_join_state() { return s_jstate; }
 const char* link_host_name() { return s_hostName; }
@@ -343,6 +362,7 @@ static Peer* admitPeer(const uint8_t* mac, uint32_t now) {
   memcpy(slot->mac, mac, 6);
   slot->used = true;
   slot->active = true;
+  slot->assigned = -1;
   slot->lastSeen = now;
   return slot;
 }
@@ -512,6 +532,13 @@ static uint8_t joinHandle(const Rx& r, uint32_t now) {
     return 0;
   }
   if (h->type == T_RNAMES && r.len >= (int)sizeof(RNames)) { mergeRosterNames((const RNames*)r.data); return 0; }
+  if (h->type == T_SEAT && r.len >= (int)sizeof(SeatMsg)) {   // the host decided which players we control
+    uint8_t m = ((const SeatMsg*)r.data)->mask;
+    s_lastHello = 0;   // our hello carries the new mask: that's the host's receipt
+    if (m == s_seat) return 0;
+    s_seat = m;
+    return LINK_SEAT | LINK_CHANGED;
+  }
   if (h->type == T_BYE) {   // the host stopped hosting
     if (s_jstate == JS_JOINED && s_wasConnected) noteLeft(s_hostName, true);
     s_wasConnected = false;
@@ -670,12 +697,23 @@ uint8_t link_poll(uint32_t now) {
     if (now - s_lastBeaconTx >= 1000) sendBeacon(now);
     if (G->s.magic != Game::MAGIC) return ev;
     if ((s_dialsPending || now - s_lastDialsTx >= 3000) && now - s_lastSnapTx >= 10) sendDials(now);
-    if ((s_namesPending || now - s_lastNamesTx >= 2000) && now - s_lastSnapTx >= 10) sendNames(now);
+    for (auto& p : s_peers) {   // players given to a joined dial: resend until its hellos show it took them
+      if (p.assigned >= 0 && p.mask == p.assigned) p.assigned = -1;   // taken: it may change them itself later
+      if (p.used && p.active && p.assigned >= 0 && now - p.lastSeatTx >= 150) {
+        SeatMsg m;
+        hdr(m.h, T_SEAT);
+        m.mask = (uint8_t)p.assigned;
+        esp_now_send(p.mac, (const uint8_t*)&m, sizeof m);
+        p.lastSeatTx = now;
+      }
+    }
     if (s_rosterTx < 0 && link_peers() && now - s_lastRosterTx >= 20000) s_rosterTx = 0;   // now and then
     if (s_rosterTx >= 0 && now - s_lastRosterTx >= 15 && now - s_lastSnapTx >= 10) sendRosterPart(now);
     if (s_snapPending && now - s_lastSnapTx >= 20) { sendSnap(now); s_snapRepeats = 2; }
     else if (s_snapRepeats && now - s_lastSnapTx >= SNAP_REPEAT_MS[s_snapRepeats - 1]) { sendSnap(now); s_snapRepeats--; }
     else if (now - s_lastSnapTx >= SNAP_HEARTBEAT_MS) sendSnap(now);
+    // Names after the snapshot: a joined dial ignores names for a game it hasn't got yet.
+    else if ((s_namesPending || now - s_lastNamesTx >= 2000) && now - s_lastSnapTx >= 10) sendNames(now);
     return ev;
   }
   bool c = link_connected();   // our host went quiet (switched off, out of range)

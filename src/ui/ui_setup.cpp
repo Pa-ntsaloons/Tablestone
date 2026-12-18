@@ -1,10 +1,12 @@
-// Quick start: choose the game, the number of players, who's playing, starting life, and whether to track turns.
+// Quick start: choose the game, the number of players, which dial runs which players (when dials have joined),
+// who's playing, starting life, and whether to track turns.
 #include "ui_internal.h"
 
 LV_IMG_DECLARE(logo_magic);
 LV_IMG_DECLARE(logo_lorcana);
 
-enum { PG_GAME, PG_PLAYERS, PG_WHO, PG_START, PG_TURNS, PG_COUNT };
+enum { PG_GAME, PG_PLAYERS, PG_DIALS, PG_WHO, PG_START, PG_TURNS, PG_COUNT };
+constexpr int MAXDIALS = 1 + 8;   // this dial + joined dials
 // Who's playing: just numbers, last game's names, a playgroup (WHO_GROUP + g), or name each seat after Start.
 enum : int { WHO_NUMBERS = 0, WHO_SAME = 1, WHO_PICK = 2, WHO_GROUP = 16 };
 
@@ -17,7 +19,71 @@ static struct {
   char names[MAXP][PNAME_LEN];   // chosen on the who's playing page; given to the game at Start
   Wheel wheel;
   lv_obj_t* big = nullptr;
+  // Dials page: this dial (0) and the joined dials, how many players each runs (seats in order, this dial first).
+  int nDials;
+  uint8_t slot[MAXDIALS];   // [k >= 1]: the joined dial's link slot
+  uint8_t count[MAXDIALS];
+  bool editing;             // turning the knob changes the highlighted dial's count
+  bool planned;             // the dials page decided who runs which players for this game
+  uint8_t myMask;           // ...and these are this dial's
 } su;
+
+// The dials page shows when other dials have joined and there are enough players to go round.
+static bool dialsPage() {
+  uint8_t sl[MAXDIALS];
+  int n = link_dials(sl, MAXDIALS - 1);
+  return link_mode() == LINK_HOST && n > 0 && su.players >= n + 1;
+}
+
+static void dialsBuild() {
+  su.nDials = 1 + link_dials(su.slot + 1, MAXDIALS - 1);
+  int base = su.players / su.nDials, extra = su.players % su.nDials;   // even split, the first dials get any extra
+  for (int k = 0; k < su.nDials; k++) su.count[k] = base + (k < extra ? 1 : 0);
+  su.editing = false;
+}
+
+static int dialFirst(int k) {
+  int f = 0;
+  for (int j = 0; j < k; j++) f += su.count[j];
+  return f;
+}
+
+static void dialsItem(int i, char* out, int n) {
+  if (i >= su.nDials) { snprintf(out, n, "Next"); return; }
+  const char* name = i == 0 ? S->dialName : link_dial_name(su.slot[i]);
+  int f = dialFirst(i) + 1, c = su.count[i];
+  if (c == 1) snprintf(out, n, "%s: 1 (P%d)", name, f);
+  else snprintf(out, n, "%s: %d (P%d-P%d)", name, c, f, f + c - 1);
+}
+
+// Change one dial's count; another dial gives up or takes the difference (this dial, or the last one).
+static void dialsAdjust(int k, int d) {
+  int nc = su.count[k] + d;
+  if (nc < 1 || nc > su.players - (su.nDials - 1)) { haptic(Buzz::Edge); return; }
+  int other = -1;
+  if (d > 0) {
+    if (k != 0 && su.count[0] > 1) other = 0;
+    else for (int j = su.nDials - 1; j >= 0; j--) if (j != k && su.count[j] > 1) { other = j; break; }
+  } else other = k != 0 ? 0 : su.nDials - 1;
+  if (other < 0) { haptic(Buzz::Edge); return; }
+  su.count[k] = nc;
+  su.count[other] -= d;
+  haptic(Buzz::Tick);
+  wheelDraw(su.wheel);
+}
+
+// Leaving the dials page: this dial takes its players now, the joined dials are sent theirs.
+static void dialsApply() {
+  for (int k = 0; k < su.nDials; k++) {
+    int f = dialFirst(k);
+    uint8_t m = (uint8_t)(((1 << su.count[k]) - 1) << f);
+    if (k == 0) su.myMask = m; else link_assign_seats(su.slot[k], m);
+  }
+  S->seatMask = su.myMask;
+  g_settingsDirty = true;
+  link_set_seat(su.myMask);
+  su.planned = true;
+}
 
 void setupInit() {
   su.preset = S->lastPreset < PS_COUNT ? S->lastPreset : PS_CMDR;
@@ -152,7 +218,8 @@ void showSetup(int page) {
   cur = Scr::Setup;
   su.page = page;
   newRoot();
-  static const char* titles[PG_COUNT] = {"CHOOSE GAME", "PLAYERS", "WHO'S PLAYING", "STARTING", "TURNS"};
+  static const char* titles[PG_COUNT] = {"CHOOSE GAME", "PLAYERS", "DIALS", "WHO'S PLAYING", "STARTING", "TURNS"};
+  if (page <= PG_DIALS) su.planned = false;   // (re)deciding who runs which players
   char t[32];
   if (page == PG_START) snprintf(t, sizeof t, "STARTING %s", PRESETS[su.preset].mainLabel);
   else snprintf(t, sizeof t, "%s", titles[page]);
@@ -161,6 +228,11 @@ void showSetup(int page) {
     wheelBuild(su.wheel, root, PS_COUNT, presetItem, su.preset);
     wheelSetIcons(su.wheel, root, presetIcon);
     wheelDraw(su.wheel);
+  } else if (page == PG_DIALS) {
+    dialsBuild();
+    wheelBuild(su.wheel, root, su.nDials + 1, dialsItem, 0);
+    wheelDraw(su.wheel);
+    label(root, &lv_font_montserrat_14, C_MUTED, 0, -126, "players on each: tap, then turn");
   } else if (page == PG_WHO) {
     whoBuild();
     int focus = 0;
@@ -184,6 +256,10 @@ void setupKnob(int d, uint32_t now) {
     return;
   }
   if (su.page == PG_WHO) { wheelMove(su.wheel, d); return; }
+  if (su.page == PG_DIALS) {
+    if (su.editing) dialsAdjust(su.wheel.idx, d); else wheelMove(su.wheel, d);
+    return;
+  }
   if (su.page == PG_PLAYERS) {
     int n = su.players + d;
     if (n < 1 || n > MAXP) { haptic(Buzz::Edge); return; }
@@ -208,10 +284,19 @@ static void setupConfirm() {
   if (su.page == PG_WHO) {
     su.who = whoRows[su.wheel.idx];
     memset(su.names, 0, sizeof su.names);
-    if (su.who == WHO_PICK) { showNamesForSetup(-1, su.players, su.names); return; }   // name the seats now
-    if (su.who >= WHO_GROUP) { showNamesForSetup(su.who - WHO_GROUP, su.players, su.names); return; }
+    uint8_t own = su.planned ? su.myMask : 0;   // with dials: only this dial's players (the others name theirs)
+    if (su.who == WHO_PICK) { showNamesForSetup(-1, su.players, su.names, own); return; }   // name the seats now
+    if (su.who >= WHO_GROUP) { showNamesForSetup(su.who - WHO_GROUP, su.players, su.names, own); return; }
   }
-  if (su.page < PG_TURNS) { showSetup(su.page + 1); return; }
+  if (su.page == PG_DIALS) {
+    if (su.wheel.idx < su.nDials) {   // a dial: start / stop changing its count with the knob
+      su.editing = !su.editing;
+      wheelSetEditing(su.wheel, su.editing);
+      return;
+    }
+    dialsApply();
+  }
+  if (su.page < PG_TURNS) { showSetup(su.page + 1 == PG_DIALS && !dialsPage() ? PG_WHO : su.page + 1); return; }
   G->newGame(su.preset, su.players, su.start);
   whoApply();
   G->s.timerCfg = su.timer ? 0 : 0x80;
@@ -224,7 +309,9 @@ static void setupConfirm() {
 
 // After a new game is set up (and its seats named, if chosen).
 void setupFinish() {
-  if (link_mode() == LINK_HOST) showSeats(true);   // host: pick this dial's players first
+  bool planned = su.planned;
+  su.planned = false;
+  if (link_mode() == LINK_HOST && !planned) showSeats(true);   // host: pick this dial's players first
   else showGame();
 }
 
@@ -235,10 +322,12 @@ void setupGesture(const GestEvt& e, uint32_t now) {
       return;
     }
     if (su.page == PG_WHO && wheelTapRow(su.wheel, e.y)) return;
+    if (su.page == PG_DIALS && !su.editing && wheelTapRow(su.wheel, e.y)) return;
     if (su.page == PG_TURNS) setupTurnsTap(e.y); else setupConfirm();
   } else if (isBack(e)) {
     haptic(Buzz::Long);
-    if (su.page > 0) showSetup(su.page - 1);
+    if (su.page == PG_DIALS && su.editing) { su.editing = false; wheelSetEditing(su.wheel, false); return; }
+    if (su.page > 0) showSetup(su.page - 1 == PG_DIALS && !dialsPage() ? PG_PLAYERS : su.page - 1);
     else if (S->linkMode == LINK_HOST) showMulti();
     else showStart();
   }

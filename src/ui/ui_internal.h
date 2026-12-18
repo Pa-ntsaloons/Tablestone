@@ -155,10 +155,11 @@ void historyGesture(const GestEvt& e, uint32_t now);
 enum KbMode : uint8_t { KB_PLAYER, KB_DIAL, KB_HOSTPIN, KB_JOINPIN, KB_ROSTER, KB_GROUP };
 void showNames(uint8_t player);
 // Name seats in turn (from a playgroup, if given) into names[], then setupNamesDone() (or setupNamesBack()).
-void showNamesForSetup(int group, int players, char (*names)[PNAME_LEN]);
+void showNamesForSetup(int group, int players, char (*names)[PNAME_LEN], uint8_t mask = 0);   // mask: seats to name
 void showNamesForJoin();
 bool namingForSetup();            // the names screens are naming seats for setup
-bool namingForJoin();             // ...naming this joined dial's players for the host's new game
+bool namingForJoin();
+void namesRefresh();              // other dials' names changed: redraw the names list             // ...naming this joined dial's players for the host's new game
 bool seatsBeforeGame();           // "This dial controls" is up on the way into a game          // joined dial, new game from the host: name this dial's players, then the game
 void showRosterManager();
 void showKeys(uint8_t mode, bool fromSettings = false);

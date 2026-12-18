@@ -208,4 +208,12 @@ void ui_tick(uint32_t now) {
   }
 }
 
-void ui_sync(uint8_t ev, uint32_t now) { gameSync(ev, now); }
+void ui_sync(uint8_t ev, uint32_t now) {
+  if (ev & LINK_SEAT) {   // the host gave this dial its players
+    S->seatMask = link_seat();
+    g_settingsDirty = true;
+    if (!mine(G->s.sel) && firstMine() >= 0) G->s.sel = firstMine();
+    if (cur == Scr::Game) showGame();
+  }
+  gameSync(ev, now);
+}

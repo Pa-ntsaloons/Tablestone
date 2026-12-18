@@ -741,4 +741,5 @@ void gameSync(uint8_t ev, uint32_t now) {
     else if (!roll.on && link_mode() == LINK_HOST) { roll.winner = link_roll_winner(); rollSettle(now); }
   }
   if ((ev & LINK_CHANGED) && cur == Scr::Game) refreshGame(now);
+  if ((ev & LINK_CHANGED) && cur == Scr::Names && namingForJoin()) namesRefresh();   // names taken elsewhere
 }
