@@ -105,12 +105,12 @@ static const lv_img_dsc_t* presetIcon(int i, uint32_t* tint) {
   switch (i) {
     case PS_MTG20: case PS_CMDR: *tint = 0xF06A1E; return &logo_magic;
     case PS_LORCANA: *tint = 0xE8C878; return &logo_lorcana;
-    case PS_YGO: *tint = 0xD4A537; return &logo_yugioh;
-    case PS_RIFT: *tint = 0x9B7CF4; return &logo_rift;
+    case PS_YGO: *tint = 0xF59A30; return &logo_yugioh;
+    case PS_RIFT: *tint = 0xE2702A; return &logo_rift;
     case PS_FAB: *tint = 0xD8283C; return &logo_fab;
-    case PS_SWU: *tint = 0x4FA3FF; return &logo_swu;
-    case PS_SORCERY: *tint = 0x8FBF5A; return &logo_sorcery;
-    case PS_PAL: *tint = 0x5BC0EB; return &logo_pal;
+    case PS_SWU: *tint = 0xC8C8C8; return &logo_swu;
+    case PS_SORCERY: *tint = 0x3E8BFF; return &logo_sorcery;
+    case PS_PAL: *tint = 0xD9B878; return &logo_pal;
     case PS_OP: *tint = 0x2EB5B0; return &logo_onepiece;
     case PS_CUSTOM: *tint = 0xB0B0B0; return &logo_custom;
     default: return nullptr;
