@@ -49,6 +49,8 @@ lv_obj_t* roundBtn(lv_obj_t* par, int x, int y, int size, lv_color_t bg, const c
 lv_obj_t* overlay(int border, lv_color_t borderColor);   // full-screen black circle over the current screen
 lv_color_t* psramCanvas(int w, int h, int count = 1);  // canvas pixels in PSRAM
 void newRoot();
+void backBtn();                                // after newRoot: show the back arrow at the left edge
+bool backHit(int16_t x, int16_t y);            // a tap on it
 void faceSeat(int player, int nPlayers = 0);   // after newRoot: turn this screen toward a player (0 = this game)
 const lv_font_t* numFont(int v, bool big);
 void battText(char* out, int n);               // battery symbol + percent (charging symbol on USB)

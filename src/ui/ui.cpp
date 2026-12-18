@@ -155,7 +155,9 @@ bool ui_wants_drag() {
           cur != Scr::Dice) || damageOpen();
 }
 
-void ui_gesture(const GestEvt& e, uint32_t now) {
+void ui_gesture(const GestEvt& in, uint32_t now) {
+  GestEvt e = in;
+  if (e.g == Gest::Tap && backHit(e.x, e.y)) e.g = Gest::SwipeR;   // the back arrow: same as swiping back
   if (e.g == Gest::None) return;
   if (battWarn && e.g == Gest::Tap) { battWarnClose(); return; }
   if (cur == Scr::Game) gamePointer(e, now);   // drag arrow, damage-panel tooltips

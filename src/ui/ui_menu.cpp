@@ -145,6 +145,7 @@ void showMenu(bool settingsOnly) {
     label(root, &lv_font_montserrat_14, C_ACCENT, 0, -150, "SETTINGS");
     wheelBuild(mn.wheel, root, mn.n, menuItem, 1);
     wheelDraw(mn.wheel);
+    backBtn();
     return;
   }
   bool multi = G->s.nPlayers > 1, turns = G->s.turn != NOBODY;
@@ -180,6 +181,7 @@ void showMenu(bool settingsOnly) {
   mn.leave = roundBtn(root, -MN_TOPX, MN_TOPY, 46, lv_color_hex(0x6A1E1E), LV_SYMBOL_HOME);
   wheelBuild(mn.wheel, root, mn.n, menuItem, 1);
   wheelDraw(mn.wheel);
+  backBtn();
 }
 
 void showSettings(bool fromGame) {
@@ -403,6 +405,7 @@ static void showHistory() {
   cur = Scr::History;
   newRoot();
   label(root, &lv_font_montserrat_14, C_ACCENT, 0, -150, "HISTORY");
+  backBtn();
   if (!G->s.logCount) { label(root, &lv_font_montserrat_20, C_MUTED, 0, 0, "Nothing yet"); return; }
   wheelBuild(hw, root, G->s.logCount, histItem, 0);
   for (int k = 0; k < WSLOTS; k++) setFont(hw.lbl[k], k == 2 ? &lv_font_montserrat_20 : &lv_font_montserrat_14);

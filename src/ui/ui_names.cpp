@@ -224,6 +224,7 @@ static void showList(int focus = -1) {
   }
   wheelBuild(nm.wheel, root, nm.nRows, rowText, focus);
   wheelDraw(nm.wheel);
+  backBtn();
 }
 
 static void showSeatNames(uint8_t player) {
@@ -632,6 +633,7 @@ void showSeats(bool thenGame) {
   label(root, &lv_font_montserrat_14, C_ACCENT, 0, -150, "THIS DIAL CONTROLS");
   wheelBuild(seatsW, root, G->s.nPlayers + 2, seatsItem, 1);
   wheelDraw(seatsW);
+  backBtn();
 }
 
 static void seatsTap() {

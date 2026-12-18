@@ -263,6 +263,7 @@ void showSetup(int page) {
     setupBigRefresh();
   }
   pageDots(page);
+  backBtn();
 }
 
 void setupKnob(int d, uint32_t now) {

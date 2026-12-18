@@ -78,8 +78,23 @@ lv_color_t* psramCanvas(int w, int h, int count) {
   return (lv_color_t*)heap_caps_malloc(count * LV_CANVAS_BUF_SIZE_TRUE_COLOR(w, h), MALLOC_CAP_SPIRAM);
 }
 
+// The visible way back: a small arrow at the left edge. A tap there counts as the back swipe.
+constexpr int BACK_X = 20, BACK_SIZE = 32, BACK_HIT = 28;
+static lv_obj_t* s_back = nullptr;
+
+void backBtn() {
+  s_back = roundBtn(root, BACK_X - LCD_W / 2, 0, BACK_SIZE, lv_color_hex(0x2A2A2A), LV_SYMBOL_LEFT);
+}
+
+bool backHit(int16_t x, int16_t y) {
+  if (!s_back) return false;
+  int dx = x - BACK_X, dy = y - LCD_H / 2;
+  return dx * dx + dy * dy < BACK_HIT * BACK_HIT;
+}
+
 void newRoot() {
   display_set_rotation(0);   // screens are upright unless they ask to face a player (faceSeat)
+  s_back = nullptr;
   if (root) lv_obj_del(root);
   root = box(lv_scr_act());
   lv_obj_set_size(root, LCD_W, LCD_H);

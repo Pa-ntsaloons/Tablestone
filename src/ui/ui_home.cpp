@@ -87,6 +87,7 @@ void showMulti() {
   sx.hl = S->linkMode == LINK_JOIN ? 1 : 0;
   sx.kind = SEC_MULTI;
   secBuild("MULTI-DIAL");
+  backBtn();
 }
 
 void showLock() {
@@ -97,6 +98,7 @@ void showLock() {
   sx.hl = S->hostPin[0] ? 1 : 0;
   sx.kind = SEC_LOCK;
   secBuild("TABLE");
+  backBtn();
 }
 
 // Tap a section, or tap the centre for the highlighted one (k < 0).
@@ -196,6 +198,7 @@ void showJoining() {
   wheelDraw(tbl.w);
   tbl.msg = label(root, &lv_font_montserrat_14, C_MUTED, 0, 150, "");
   joinStatus();
+  backBtn();
 }
 
 static void joinTap() {
@@ -220,7 +223,8 @@ void showWaiting() {
   label(root, &lv_font_montserrat_20, C_ACCENT, 0, -40, t);
   label(root, &lv_font_montserrat_20, C_TXT, 0, -10, "is setting up a new game");
   label(root, &lv_font_montserrat_14, C_MUTED, 0, 30, "you'll name your players when it starts");
-  label(root, &lv_font_montserrat_14, C_FAINT, 0, 120, "hold for menu");
+  label(root, &lv_font_montserrat_14, C_FAINT, 0, 120, "back arrow or hold for menu");
+  backBtn();
 }
 
 bool joinedHasSeats() {   // "All players" (0) counts: a shared dial

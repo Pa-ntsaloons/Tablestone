@@ -5,7 +5,8 @@
 constexpr int ND = 7, DMAX = 10;                  // die types, most of one type
 static const uint8_t SIDES[ND] = {4, 6, 8, 10, 12, 20, 100};
 static const uint32_t DCOL[ND] = {0xE0533D, 0xF5A524, 0xE8D23A, 0x4ADE80, 0x3E8BFF, 0xA970FF, 0xE85AAE};
-constexpr int CHIP_R = 138, CHIP = 64, HUB = 184, RESET_A = 90;   // reset sits at the bottom
+constexpr int CHIP_R = 138, CHIP = 64, HUB = 184;
+constexpr int I_RESET = ND, I_BACK = ND + 1, NBTN = ND + 2;   // ring buttons: the dice, then reset and back
 // The roll: the dice tumble around the centre (bouncing off its edge and each other), land, then the total.
 constexpr int MAXT = 12;                          // dice drawn tumbling (the total still counts every die)
 constexpr uint32_t TUMBLE_MS = 1100, LAND_MS = 900, FLICK_MS = 70, SETTLE_MS = 180;
@@ -16,7 +17,9 @@ LV_IMG_DECLARE(die_d10);
 LV_IMG_DECLARE(die_d12);
 LV_IMG_DECLARE(die_d20);
 
-static float chipAngle(int k) { return RESET_A + 45.0f * (k + 1); }   // k = ND is the reset button
+// Nine around the edge, 40 degrees apart: back on the left (where every screen has it), then d4..d100
+// clockwise over the top, reset at the lower left.
+static float chipAngle(int k) { return k == I_BACK ? 180.0f : 180.0f + 40.0f * (k + 1); }
 
 static struct {
   uint8_t count[ND] = {};
@@ -26,7 +29,7 @@ static struct {
   bool fromMenu = false;
   uint8_t phase = 0;                               // 0 idle, 1 tumbling, 2 landed
   uint32_t t0 = 0, lastStep = 0, lastFlick = 0, lastBump = 0;
-  lv_obj_t* chip[ND + 1];
+  lv_obj_t* chip[NBTN];
   lv_obj_t* name[ND];
   lv_obj_t* cnt[ND];
   lv_obj_t *hub, *big, *line, *hint;
@@ -94,11 +97,17 @@ void showDice(bool fromMenu) {
   dc.fromMenu = fromMenu;
   dc.phase = 0;
   nt = 0;
-  for (int k = 0; k <= ND; k++) {
+  for (int k = 0; k < NBTN; k++) {
     float a = chipAngle(k) * DEG_TO_RAD;
     int x = (int)lroundf(CHIP_R * cosf(a)), y = (int)lroundf(CHIP_R * sinf(a));
     dc.chip[k] = roundBtn(root, x, y, CHIP, lv_color_hex(0x1A1A1A));
-    if (k == ND) {   // reset
+    if (k == I_BACK) {
+      lv_obj_set_style_bg_color(dc.chip[k], lv_color_hex(0x2A2A2A), 0);
+      label(dc.chip[k], &lv_font_montserrat_14, C_TXT, 0, -8, LV_SYMBOL_LEFT);
+      label(dc.chip[k], &lv_font_montserrat_14, C_TXT, 0, 10, "Back");
+      continue;
+    }
+    if (k == I_RESET) {
       lv_obj_set_style_bg_color(dc.chip[k], lv_color_hex(0x5A1E1E), 0);
       label(dc.chip[k], &lv_font_montserrat_14, C_TXT, 0, -8, LV_SYMBOL_REFRESH);
       label(dc.chip[k], &lv_font_montserrat_14, C_TXT, 0, 10, "Reset");
@@ -283,8 +292,9 @@ void diceGesture(const GestEvt& e, uint32_t now) {
   if (e.g != Gest::Tap || dc.phase == 1) return;
   if (dc.phase == 2) { tumbleEnd(); return; }   // seen them: straight to the total
   if (touchDist(e.x, e.y) < HUB / 2) { startRolling(now); return; }
-  int k = nearestAngle(touchAngle(e.x, e.y), ND + 1, chipAngle);
-  if (k == ND) {   // reset
+  int k = nearestAngle(touchAngle(e.x, e.y), NBTN, chipAngle);
+  if (k == I_BACK) { diceBack(); return; }
+  if (k == I_RESET) {
     bool any = diceCount() || dc.total >= 0;
     memset(dc.count, 0, sizeof dc.count);
     haptic(any ? Buzz::Press : Buzz::Edge);
