@@ -9,7 +9,7 @@
 #include "app/storage.h"
 
 static constexpr uint8_t CHANNEL = 6;
-static constexpr uint8_t MAGIC = 0xD1, VER = 5;
+static constexpr uint8_t MAGIC = 0xD1, VER = 6;
 static constexpr int MAXPEERS = 8;
 enum : uint8_t { T_SNAP = 1, T_OP = 2, T_HELLO = 3, T_NAMES = 4, T_NAMEOP = 5, T_BEACON = 6, T_JOIN = 7, T_ACK = 8,
                  T_DIALS = 9 };
@@ -30,8 +30,8 @@ struct Snap {
   uint8_t timerCfg;
   uint8_t rollId, rollWinner;   // a new rollId = every dial spins the arrow onto rollWinner
 };
-struct Names { Hdr h; uint16_t gameId; char name[MAXP][NAME_LEN]; };
-struct NameOp { Hdr h; uint8_t player; uint16_t opId; char name[NAME_LEN]; };
+struct Names { Hdr h; uint16_t gameId; char name[MAXP][PNAME_LEN]; };
+struct NameOp { Hdr h; uint8_t player; uint16_t opId; char name[PNAME_LEN]; };
 struct Op { Hdr h; uint8_t player, field; int16_t delta; uint16_t opId; };
 struct Beacon { Hdr h; uint8_t locked, preset, nPlayers; uint16_t gameId; char name[NAME_LEN]; };
 struct Join { Hdr h; char pin[PIN_LEN]; char name[NAME_LEN]; };
@@ -177,7 +177,7 @@ static void sendNames(uint32_t now) {
   Names m;
   hdr(m.h, T_NAMES);
   m.gameId = G->s.gameId;
-  for (int i = 0; i < MAXP; i++) memcpy(m.name[i], G->s.p[i].name, NAME_LEN);
+  for (int i = 0; i < MAXP; i++) memcpy(m.name[i], G->s.p[i].name, PNAME_LEN);
   esp_now_send(BCAST, (const uint8_t*)&m, sizeof m);
   s_lastNamesTx = now;
   s_namesPending = false;
@@ -278,7 +278,7 @@ static uint8_t hostHandle(const Rx& r, uint32_t now) {
     const NameOp* o = (const NameOp*)r.data;
     if (o->opId == peer->lastOp || o->player >= MAXP) return 0;
     peer->lastOp = o->opId;
-    char nm[NAME_LEN]; memcpy(nm, o->name, NAME_LEN); nm[NAME_LEN - 1] = 0;
+    char nm[PNAME_LEN]; memcpy(nm, o->name, PNAME_LEN); nm[PNAME_LEN - 1] = 0;
     G->setName(o->player, nm);
     s_namesPending = true;
     return LINK_CHANGED;
@@ -412,7 +412,7 @@ static uint8_t joinHandle(const Rx& r, uint32_t now) {
     if (m->gameId != G->s.gameId) return 0;
     bool changed = false;
     for (int i = 0; i < MAXP; i++) {
-      char nm[NAME_LEN]; memcpy(nm, m->name[i], NAME_LEN); nm[NAME_LEN - 1] = 0;
+      char nm[PNAME_LEN]; memcpy(nm, m->name[i], PNAME_LEN); nm[PNAME_LEN - 1] = 0;
       if (strcmp(nm, G->s.p[i].name)) { G->setName(i, nm); changed = true; }
     }
     return changed ? LINK_CHANGED : 0;
@@ -492,7 +492,7 @@ void link_local_name(uint8_t player) {
     NameOp o;
     hdr(o.h, T_NAMEOP);
     o.player = player; o.opId = ++s_opId;
-    memcpy(o.name, G->s.p[player].name, NAME_LEN);
+    memcpy(o.name, G->s.p[player].name, PNAME_LEN);
     esp_now_send(s_host, (const uint8_t*)&o, sizeof o);
     esp_now_send(s_host, (const uint8_t*)&o, sizeof o);
   }

@@ -52,6 +52,8 @@ void newRoot();
 const lv_font_t* numFont(int v, bool big);
 void battText(char* out, int n);               // battery symbol + percent (charging symbol on USB)
 void cpyStr(char* d, const char* s, int n);
+// Shorten text in place ("Maximilia..") until it is at most maxW pixels wide in font f. s must have room for 2 more.
+void fitText(char* s, const lv_font_t* f, int maxW);
 
 // Touch geometry: everything on a round screen is picked by angle from the centre.
 float touchDist(int16_t x, int16_t y);                              // from the screen centre

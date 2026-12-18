@@ -7,7 +7,7 @@ Waveshare ESP32-S3 Knob Touch LCD 1.8 (360×360 round display, knob, touch, hapt
 - Drag-to-damage with commander, infect, toxic, lifelink, double strike and drain
 - Counters (poison, energy, experience, rad), monarch, day/night
 - Shared turns: roll for first player, tap the centre to pass (double-tap for the menu), turn timer
-- Saved player names (up to 32) sorted into playgroup folders; seat a whole playgroup in one tap
+- Saved player names (up to 32, 15 letters each) sorted into playgroup folders; seat a whole playgroup in one tap
 - Several dials at one table over ESP-NOW (host + joiners, PIN-protected)
 - Battery indicator and low-battery warnings at 10 / 5 / 1 %
 

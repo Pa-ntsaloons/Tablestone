@@ -110,9 +110,31 @@ static void dmShowTip(int k, uint32_t until) {
 }
 
 void refreshDamage() {
-  char b[96], na[NAME_LEN + 8], nt[NAME_LEN + 8];
+  char b[96], na[PNAME_LEN + 8], nt[PNAME_LEN + 8];
   displayName(dm.att, na, sizeof na);
   if (dm.tgt == TGT_ALL) snprintf(nt, sizeof nt, "EVERYONE"); else displayName(dm.tgt, nt, sizeof nt);
+  // Long names: smaller letters, then trim the longer name ("Maximilia..") until the line fits the top of the circle.
+  constexpr int TITLE_W = 220;
+  const lv_font_t* tf = &lv_font_montserrat_20;
+  auto width = [&]() {
+    char plain[64];
+    snprintf(plain, sizeof plain, "%s  " LV_SYMBOL_RIGHT "  %s", na, nt);
+    lv_point_t sz;
+    lv_txt_get_size(&sz, plain, tf, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return (int)sz.x;
+  };
+  if (width() > TITLE_W) tf = &lv_font_montserrat_14;
+  for (int guard = 0; width() > TITLE_W && guard < 2 * PNAME_LEN; guard++) {
+    char* s = strlen(na) >= strlen(nt) ? na : nt;
+    int len = strlen(s);
+    if (len >= 2 && !strcmp(s + len - 2, "..")) len -= 2;   // drop the old ".." first
+    if (len <= 1) break;
+    len--;                                                    // one letter fewer, and no space before the ".."
+    while (len > 1 && s[len - 1] == ' ') len--;
+    s[len] = 0;
+    strcat(s, "..");
+  }
+  setFont(dm.title, tf);
   snprintf(b, sizeof b, "#%06lX %s#  " LV_SYMBOL_RIGHT "  #%06lX %s#", (unsigned long)PCOL[dm.att], na,
            dm.tgt == TGT_ALL ? 0xFFFFFFUL : (unsigned long)PCOL[dm.tgt], nt);
   setText(dm.title, b);

@@ -19,10 +19,10 @@ const PresetDef PRESETS[PS_COUNT] = {
 };
 
 void Game::newGame(uint8_t preset, uint8_t players, int16_t start) {
-  char names[MAXP][NAME_LEN];                 // the same people usually play again: keep seat names
-  for (int i = 0; i < MAXP; i++) memcpy(names[i], s.magic == MAGIC ? s.p[i].name : "", s.magic == MAGIC ? NAME_LEN : 1);
+  char names[MAXP][PNAME_LEN];                 // the same people usually play again: keep seat names
+  for (int i = 0; i < MAXP; i++) memcpy(names[i], s.magic == MAGIC ? s.p[i].name : "", s.magic == MAGIC ? PNAME_LEN : 1);
   memset(&s, 0, sizeof(s));
-  for (int i = 0; i < MAXP; i++) { memcpy(s.p[i].name, names[i], NAME_LEN); s.p[i].name[NAME_LEN - 1] = 0; }
+  for (int i = 0; i < MAXP; i++) { memcpy(s.p[i].name, names[i], PNAME_LEN); s.p[i].name[PNAME_LEN - 1] = 0; }
   s.magic = MAGIC;
   s.preset = preset < PS_COUNT ? preset : PS_MTG20;
   s.nPlayers = players < 1 ? 1 : players > MAXP ? MAXP : players;
@@ -265,7 +265,7 @@ void Game::setDayNightAbs(uint8_t v, uint32_t nowMs) {
 
 void Game::setName(uint8_t player, const char* name) {
   if (player >= MAXP) return;
-  strncpy(s.p[player].name, name ? name : "", NAME_LEN - 1);
-  s.p[player].name[NAME_LEN - 1] = 0;
+  strncpy(s.p[player].name, name ? name : "", PNAME_LEN - 1);
+  s.p[player].name[PNAME_LEN - 1] = 0;
   dirty = true;
 }

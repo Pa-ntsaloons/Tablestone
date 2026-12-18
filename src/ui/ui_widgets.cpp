@@ -100,6 +100,24 @@ void battText(char* out, int n) {
 
 void cpyStr(char* d, const char* s, int n) { strncpy(d, s, n - 1); d[n - 1] = 0; }
 
+static int textW(const char* s, const lv_font_t* f) {
+  lv_point_t sz;
+  lv_txt_get_size(&sz, s, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+  return sz.x;
+}
+
+void fitText(char* s, const lv_font_t* f, int maxW) {
+  if (textW(s, f) <= maxW) return;
+  for (int len = strlen(s); len > 1;) {
+    len--;                                          // one letter fewer, and no space before the ".."
+    while (len > 1 && s[len - 1] == ' ') len--;
+    s[len] = 0;
+    strcat(s, "..");
+    if (textW(s, f) <= maxW) return;
+    s[len] = 0;
+  }
+}
+
 // ---------------------------------------------------------------- touch geometry
 float touchDist(int16_t x, int16_t y) {
   float dx = x - LCD_W / 2, dy = y - LCD_H / 2;

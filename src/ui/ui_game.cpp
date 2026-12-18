@@ -12,11 +12,11 @@ static struct {
   lv_obj_t* wedge[MAXP];
   lv_obj_t* seat[MAXP];        // canvas (an lv_img) so it can be rotated to face its seat
   lv_color_t* seatBuf[MAXP];
-  char seatKey[MAXP][64];
+  char seatKey[MAXP][96];
   int seatW, seatH;
   lv_obj_t* hub;
   lv_obj_t* hubC;              // hub text, drawn on a canvas so it can turn toward the focus player
-  char hubKey[64];
+  char hubKey[96];
   int hubAngle;                // tenths of a degree, as lv_img uses
   lv_obj_t* ptr;               // little arrow on the hub's rim pointing at the focus player
   int ptrAngle;
@@ -182,7 +182,7 @@ static void hubTurn() {
 }
 
 static void drawHub(const char* top, lv_color_t topC, const char* mid, lv_color_t midC, const char* bot) {
-  char key[64];
+  char key[96];
   snprintf(key, sizeof key, "%s|%04x|%s|%04x|%s", top, topC.full, mid, midC.full, bot);
   if (!strcmp(key, gs.hubKey)) return;
   strcpy(gs.hubKey, key);
@@ -192,7 +192,10 @@ static void drawHub(const char* top, lv_color_t topC, const char* mid, lv_color_
   lv_draw_label_dsc_init(&d);
   d.align = LV_TEXT_ALIGN_CENTER;
   d.font = &lv_font_montserrat_14; d.color = topC;
-  lv_canvas_draw_text(c, 0, 0, HUB_W, &d, top);
+  char t[PNAME_LEN + 12];
+  cpyStr(t, top, sizeof t - 2);
+  fitText(t, d.font, HUB_W - 2);
+  lv_canvas_draw_text(c, 0, 0, HUB_W, &d, t);
   d.font = &lv_font_montserrat_28; d.color = midC;
   lv_canvas_draw_text(c, 0, 17, HUB_W, &d, mid);
   d.font = &lv_font_montserrat_14; d.color = C_MUTED;
@@ -373,7 +376,7 @@ static void buildArena() {
 // Draw one seat's number into its canvas; skipped when nothing changed.
 static void drawSeat(int i, lv_color_t bg, lv_color_t fg, const lv_font_t* f, const char* name, const char* num,
                      const char* sub) {
-  char key[64];
+  char key[96];
   snprintf(key, sizeof key, "%s|%s|%s|%04x|%04x|%p", name, num, sub, bg.full, fg.full, (const void*)f);
   if (!strcmp(key, gs.seatKey[i])) return;
   strcpy(gs.seatKey[i], key);
@@ -393,7 +396,11 @@ static void drawSeat(int i, lv_color_t bg, lv_color_t fg, const lv_font_t* f, co
   int fh = lv_font_get_line_height(f);
   lv_canvas_draw_text(c, 0, 16 + (gs.seatH - 32 - fh) / 2, gs.seatW, &d, num);
   d.font = &lv_font_montserrat_14;
-  lv_canvas_draw_text(c, 0, 0, gs.seatW, &d, name);
+  // A name too wide for the seat loses letters off the end ("Maximilia..") rather than wrapping onto the number.
+  char nm[PNAME_LEN + 4];
+  cpyStr(nm, name, sizeof nm);
+  fitText(nm, d.font, gs.seatW - 4);
+  lv_canvas_draw_text(c, 0, 0, gs.seatW, &d, nm);
   if (sub[0]) lv_canvas_draw_text(c, 0, gs.seatH - 17, gs.seatW, &d, sub);
 }
 
@@ -417,13 +424,13 @@ static void refreshArena(uint32_t now) {
       if (dn) snprintf(sub + l, sizeof sub - l, "%s%s", l ? "  " : "", dn);
       else snprintf(sub + l, sizeof sub - l, "%sDIAL %c", l ? "  " : "", 'A' + own - 1);
     }
-    char nmb[NAME_LEN + 8];
+    char nmb[PNAME_LEN + 8];
     displayName(i, nmb, sizeof nmb);
     drawSeat(i, wc, out ? C_FAINT : (mine(i) ? C_TXT : lv_color_hex(0xB0B0B0)), n >= 5 ? &font_num40 : numFont(v, false),
              nmb, b, sub);
   }
   uint8_t fp = focusP();
-  char top[NAME_LEN + 8], mid[16];
+  char top[PNAME_LEN + 8], mid[16];
   displayName(fp, top, sizeof top);
   int pd = pendingDelta(sel, F_LIFE, now);
   lv_color_t midC = C_TXT;

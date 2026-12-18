@@ -47,10 +47,10 @@ static int rosterFront(const char* s, uint8_t addGroups) {
   uint8_t bits = at >= 0 ? roster.groups[at] : 0;
   int last = at >= 0 ? at : (roster.count < ROSTER_N ? roster.count++ : ROSTER_N - 1);
   for (int i = last; i > 0; i--) {
-    memcpy(roster.names[i], roster.names[i - 1], NAME_LEN);
+    memcpy(roster.names[i], roster.names[i - 1], PNAME_LEN);
     roster.groups[i] = roster.groups[i - 1];
   }
-  cpyStr(roster.names[0], s, NAME_LEN);
+  cpyStr(roster.names[0], s, PNAME_LEN);
   roster.groups[0] = bits | addGroups;
   storage_save_roster(roster);
   return 0;
@@ -58,7 +58,7 @@ static int rosterFront(const char* s, uint8_t addGroups) {
 
 static void rosterDelete(int i) {
   for (int k = i; k < roster.count - 1; k++) {
-    memcpy(roster.names[k], roster.names[k + 1], NAME_LEN);
+    memcpy(roster.names[k], roster.names[k + 1], PNAME_LEN);
     roster.groups[k] = roster.groups[k + 1];
   }
   roster.count--;
@@ -71,7 +71,7 @@ static void groupDelete(int g) {
     uint8_t b = roster.groups[i];
     roster.groups[i] = (b & ((1 << g) - 1)) | ((b >> (g + 1)) << g);
   }
-  for (int k = g; k < roster.groupCount - 1; k++) memcpy(roster.groupNames[k], roster.groupNames[k + 1], NAME_LEN);
+  for (int k = g; k < roster.groupCount - 1; k++) memcpy(roster.groupNames[k], roster.groupNames[k + 1], PNAME_LEN);
   roster.groupCount--;
   storage_save_roster(roster);
 }
@@ -241,7 +241,7 @@ static void namesTap() {
     case R_GROUP: nm.group = r.v; showList(); break;
     case R_NAME:
       if (nm.manage) { nm.edit = r.v; showList(); }
-      else { char s[NAME_LEN]; memcpy(s, roster.names[r.v], NAME_LEN); assignName(s); }
+      else { char s[PNAME_LEN]; memcpy(s, roster.names[r.v], PNAME_LEN); assignName(s); }
       break;
     case R_NONAME: assignName(""); break;
     case R_SEAT: seatGroup(); break;
@@ -308,11 +308,12 @@ constexpr int MAXKEYS = 30;
 constexpr int PIN_LEN_DIGITS = 4;
 
 static struct {
-  char buf[NAME_LEN];
+  char buf[PNAME_LEN];
   int hl, n;
   const char** keys;
   lv_obj_t* btn[MAXKEYS];
   lv_obj_t* text;
+  lv_obj_t* count;     // "4/15": letters typed out of the most allowed
   uint8_t mode;
   bool fromSettings;
   uint8_t joinMac[6];
@@ -320,6 +321,8 @@ static struct {
 } kb;
 
 static bool kbPin() { return kb.mode == KB_HOSTPIN || kb.mode == KB_JOINPIN; }
+// Longest text for this keyboard: PINs are 4 digits, dial names are shorter than player / saved names.
+static int kbMax() { return kbPin() ? PIN_LEN_DIGITS : kb.mode == KB_DIAL ? NAME_LEN - 1 : PNAME_LEN - 1; }
 static float keyAngle(int k) { return -90.0f + k * 360.0f / kb.n; }
 static bool isOkKey(int k) { return k == kb.n - 1; }
 static bool isDelKey(int k) { return k == kb.n - 2; }
@@ -331,13 +334,19 @@ static void keysHighlight(int k) {
 }
 
 static void keysText() {
-  char b[NAME_LEN + 8];
+  char b[PNAME_LEN + 8];
   if (kbPin()) {
     int len = strlen(kb.buf), l = 0;
     for (int i = 0; i < PIN_LEN_DIGITS; i++)
       l += snprintf(b + l, sizeof b - l, "%c%s", i < len ? kb.buf[i] : '_', i < PIN_LEN_DIGITS - 1 ? " " : "");
   } else {
-    snprintf(b, sizeof b, "%s_", kb.buf);
+    int len = strlen(kb.buf);
+    snprintf(b, sizeof b, len < kbMax() ? "%s_" : "%s", kb.buf);
+    setFont(kb.text, len > 10 ? &lv_font_montserrat_20 : &lv_font_montserrat_28);   // long names still fit inside the keys
+    char c[12];
+    snprintf(c, sizeof c, "%d/%d", len, kbMax());
+    setText(kb.count, c);
+    setColor(kb.count, len >= kbMax() ? lv_color_hex(0xE0A030) : C_FAINT);
   }
   setText(kb.text, b);
 }
@@ -351,9 +360,9 @@ void showKeys(uint8_t mode, bool fromSettings) {
   newRoot();
   kb.buf[0] = 0;
   if (mode == KB_DIAL) cpyStr(kb.buf, S->dialName, NAME_LEN);
-  if (mode == KB_ROSTER && nm.kbEdit >= 0 && nm.kbEdit < roster.count) cpyStr(kb.buf, roster.names[nm.kbEdit], NAME_LEN);
+  if (mode == KB_ROSTER && nm.kbEdit >= 0 && nm.kbEdit < roster.count) cpyStr(kb.buf, roster.names[nm.kbEdit], PNAME_LEN);
   if (mode == KB_GROUP && nm.kbEdit >= 0 && nm.kbEdit < roster.groupCount)
-    cpyStr(kb.buf, roster.groupNames[nm.kbEdit], NAME_LEN);
+    cpyStr(kb.buf, roster.groupNames[nm.kbEdit], PNAME_LEN);
   int bs = kbPin() ? 54 : 34, rad = kbPin() ? 138 : 158;
   for (int k = 0; k < kb.n; k++) {
     float a = keyAngle(k) * DEG_TO_RAD;
@@ -379,6 +388,7 @@ void showKeys(uint8_t mode, bool fromSettings) {
   bool pin = kbPin();   // the PIN pad's keys sit further in, so its middle is a little tighter
   label(root, &lv_font_montserrat_14, tc, 0, pin ? -40 : -48, t);
   kb.text = label(root, &lv_font_montserrat_28, C_TXT, 0, pin ? -6 : -10);
+  kb.count = pin ? nullptr : label(root, &lv_font_montserrat_14, C_FAINT, 0, 14);
   label(root, &lv_font_montserrat_14, C_MUTED, 0, pin ? 30 : 34, pin ? "tap digits" : "tap letters");
   label(root, &lv_font_montserrat_14, C_FAINT, 0, pin ? 50 : 54, "or turn + tap here");
   kb.hl = 0;
@@ -408,7 +418,7 @@ static void keysDone() {
     case KB_PLAYER: assignName(kb.buf); break;
     case KB_ROSTER: {
       int at = nm.kbEdit;
-      if (at >= 0 && at < roster.count) { cpyStr(roster.names[at], kb.buf, NAME_LEN); storage_save_roster(roster); }
+      if (at >= 0 && at < roster.count) { cpyStr(roster.names[at], kb.buf, PNAME_LEN); storage_save_roster(roster); }
       else at = rosterFront(kb.buf, groupBit());
       nm.edit = -1;
       buildRows();
@@ -417,7 +427,7 @@ static void keysDone() {
     }
     case KB_GROUP: {
       if (nm.kbEdit >= 0 && nm.kbEdit < roster.groupCount) {
-        cpyStr(roster.groupNames[nm.kbEdit], kb.buf, NAME_LEN);
+        cpyStr(roster.groupNames[nm.kbEdit], kb.buf, PNAME_LEN);
         storage_save_roster(roster);
         buildRows();
         showList(rowOf(R_GRENAME));
@@ -425,7 +435,7 @@ static void keysDone() {
       }
       if (roster.groupCount >= GROUPS_N) { showList(); break; }
       int g = roster.groupCount++;
-      cpyStr(roster.groupNames[g], kb.buf, NAME_LEN);
+      cpyStr(roster.groupNames[g], kb.buf, PNAME_LEN);
       for (int i = 0; i < roster.count; i++) roster.groups[i] &= ~(1 << g);
       storage_save_roster(roster);
       nm.group = g;                                     // open the new folder, ready to choose its names
@@ -461,7 +471,7 @@ static void keyPress(int k) {
   }
   if (isDelKey(k)) {
     if (len) kb.buf[len - 1] = 0; else haptic(Buzz::Edge);
-  } else if (len < (kbPin() ? PIN_LEN_DIGITS : NAME_LEN - 1)) {
+  } else if (len < kbMax()) {
     char c = kb.keys[k][0];
     if (!kbPin()) {
       if (c == '_') c = ' ';
@@ -498,7 +508,7 @@ static void seatsItem(int i, char* out, int n) {
   int np = G->s.nPlayers;
   if (i == 0) snprintf(out, n, "%sAll players", S->seatMask == 0 ? LV_SYMBOL_OK " " : "");
   else if (i <= np) {
-    char nmb[NAME_LEN + 8];
+    char nmb[PNAME_LEN + 8];
     displayName(i - 1, nmb, sizeof nmb);
     snprintf(out, n, "%s%s", (S->seatMask >> (i - 1)) & 1 ? LV_SYMBOL_OK " " : "", nmb);
   } else snprintf(out, n, "Done");

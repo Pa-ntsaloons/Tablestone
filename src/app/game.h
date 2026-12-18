@@ -6,7 +6,8 @@ constexpr int MAXP = 6;
 constexpr int NCTR = 4;
 constexpr int LOG_N = 128;
 constexpr uint8_t NOBODY = 0xFF;
-constexpr int NAME_LEN = 12;   // incl. terminator
+constexpr int NAME_LEN = 12;    // dial names, incl. terminator
+constexpr int PNAME_LEN = 16;   // player, saved and playgroup names, incl. terminator (was 12)
 
 // Edit targets ("fields") on a player.
 enum : uint8_t {
@@ -39,7 +40,7 @@ struct Player {
   int16_t poison;
   int16_t cmd[MAXP][2];
   int16_t ctr[NCTR];
-  char name[NAME_LEN];   // "" = unnamed
+  char name[PNAME_LEN];  // "" = unnamed
 };
 
 struct Event {
