@@ -25,7 +25,7 @@ uint8_t link_poll(uint32_t now);                 // returns LinkEvents bits
 // Call after every local change that was applied to the Game.
 void link_local_change(uint8_t player, uint8_t field, int16_t delta, uint32_t now);
 void link_local_abs(uint8_t field, uint8_t value, uint32_t now);   // F_MONARCH / F_DAYNIGHT absolute
-void link_local_turn(uint8_t player, uint8_t kind, uint32_t now);   // kind: 1 start, 2 pass, 3 stop
+void link_local_turn(uint8_t player, int16_t kind, uint32_t now);   // kind: 1 start, 2 pass, 3 stop, 16+N set (player, round N)
 void link_new_game();                            // host: a new game was started locally
 void link_local_name(uint8_t player);            // a player name was changed locally
 

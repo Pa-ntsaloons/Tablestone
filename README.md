@@ -6,7 +6,7 @@ Waveshare ESP32-S3 Knob Touch LCD 1.8 (360×360 round display, knob, touch, hapt
 - Commander, 60-Card MTG, Lorcana and more; up to 6 players around one dial
 - Drag-to-damage with commander, infect, toxic, lifelink, double strike and drain
 - Counters (poison, energy, experience, rad), monarch, day/night
-- Shared turns: roll for first player, double-tap the centre to pass, turn timer
+- Shared turns: roll for first player, tap the centre to pass (double-tap for the menu), turn timer
 - Several dials at one table over ESP-NOW (host + joiners, PIN-protected)
 - Battery indicator and low-battery warnings at 10 / 5 / 1 %
 

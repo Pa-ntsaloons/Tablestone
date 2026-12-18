@@ -1493,8 +1493,8 @@ static void gameGesture(const GestEvt& e, uint32_t now) {
         if (h < 0) {
           if (roll.on) haptic(Buzz::Edge);
           else if (gameWinner() != NOBODY && link_mode() != LINK_JOIN) { showMenu(); playAgainPrompt(now); }   // straight to "Play again?"
-          else if (turnsOn()) {   // double-tap the hub: pass the turn; single tap: menu (after a short wait)
-            if (hubTapMs && now - hubTapMs < 350) { hubTapMs = 0; passTurn(now); refreshGame(now); }
+          else if (turnsOn()) {   // single tap the hub: pass the turn (after a short wait); double tap: menu
+            if (hubTapMs && now - hubTapMs < 350) { hubTapMs = 0; haptic(Buzz::Press); showMenu(); }
             else hubTapMs = now;
           } else { haptic(Buzz::Press); showMenu(); }
         }
@@ -1774,6 +1774,10 @@ static void menuTap(uint32_t now, int forceId) {
           gs.field = F_LIFE;
           if (ev.field == F_MONARCH) link_local_abs(F_MONARCH, G->s.monarch, now);
           else if (ev.field == F_DAYNIGHT) link_local_abs(F_DAYNIGHT, G->s.dayNight, now);
+          else if (ev.field == F_TURN) {   // put the turn back on every dial
+            if (G->s.turn == NOBODY) link_local_turn(0, 3, now);
+            else link_local_turn(G->s.turn, (int16_t)(16 + (G->s.turnNum > 30000 ? 30000 : G->s.turnNum)), now);
+          }
           else link_local_change(ev.player, ev.field, -ev.delta, now);
         } else haptic(Buzz::Edge);
       }
@@ -2695,9 +2699,9 @@ void ui_tick(uint32_t now) {
     closeRing();
     refreshGame(now);
   }
-  if (hubTapMs && now - hubTapMs >= 350) {   // single tap on the hub (no second tap): open the menu
+  if (hubTapMs && now - hubTapMs >= 350) {   // single tap on the hub (no second tap): pass the turn
     hubTapMs = 0;
-    if (cur == Scr::Game && !rg.ov && !dm.ov) { haptic(Buzz::Press); showMenu(); return; }
+    if (cur == Scr::Game && !rg.ov && !dm.ov && turnsOn()) { passTurn(now); refreshGame(now); }
   }
   // Cheap periodic refresh: clears pending-delta badges once the merge window passes.
   if (cur == Scr::Game && now - lastRefresh >= 100) {

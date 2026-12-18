@@ -290,6 +290,7 @@ static uint8_t hostHandle(const Rx& r, uint32_t now) {
     if (o->delta == 1) G->startTurns(o->player, now);
     else if (o->delta == 2) { if (G->s.turn == o->player) G->passTurn(now); }   // ignore stale double passes
     else if (o->delta == 3) G->stopTurns(now);
+    else if (o->delta >= 16) G->setTurnAbs(o->player, (uint16_t)(o->delta - 16), G->s.first, now);   // undo on a joiner
   }
   else if (o->player < G->s.nPlayers) G->adjust(o->player, o->field, o->delta, now);
   s_snapPending = true;
@@ -459,7 +460,7 @@ void link_local_change(uint8_t player, uint8_t field, int16_t delta, uint32_t no
   else if (s_mode == LINK_JOIN) { s_lastLocalOp = now; sendOp(player, field, delta); }
 }
 
-void link_local_turn(uint8_t player, uint8_t kind, uint32_t now) {
+void link_local_turn(uint8_t player, int16_t kind, uint32_t now) {
   if (s_mode == LINK_HOST) { s_snapPending = true; return; }
   if (s_mode != LINK_JOIN) return;
   s_lastLocalOp = now;
