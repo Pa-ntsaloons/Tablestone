@@ -233,7 +233,7 @@ static void showRoster(int focus = -1);
 static struct {
   int page = 0;
   uint8_t preset = PS_CMDR, players = 4;
-  uint8_t turns = 0;          // 0 don't track, 1 track + timer, 2 track without a clock
+  bool track = false, timer = true;   // turns page check boxes (timer is greyed out while track is off)
   bool pendingRoll = false;   // roll for first player once the game screen is up
   int16_t start = 40;
   Wheel wheel;
@@ -252,9 +252,49 @@ static const lv_img_dsc_t* presetIcon(int i, uint32_t* tint) {
   }
 }
 
-static void turnsItem(int i, char* out, int n) {
-  static const char* t[3] = {"Don't track turns", "Track turns + timer", "Track turns, no timer"};
-  snprintf(out, n, "%s", t[i]);
+// Turns page: two check boxes and a Start button.
+constexpr int SU_TRACKY = -54, SU_TIMERY = 2, SU_STARTY = 78;
+static void checkRow(int y, bool on, bool enabled, const char* text) {
+  lv_color_t fg = enabled ? C_TXT : C_FAINT;
+  lv_obj_t* b = box(root);
+  lv_obj_set_size(b, 34, 34);
+  lv_obj_set_style_radius(b, 8, 0);
+  lv_obj_set_style_border_width(b, 3, 0);
+  lv_obj_set_style_border_color(b, enabled ? (on ? C_ACCENT : C_MUTED) : C_FAINT, 0);
+  if (on) {
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(b, enabled ? C_ACCENT : C_FAINT, 0);
+  }
+  lv_obj_align(b, LV_ALIGN_CENTER, -100, y);
+  if (on) label(b, &lv_font_montserrat_20, lv_color_hex(0x000000), 0, 0, LV_SYMBOL_OK);
+  lv_obj_t* l = label(root, &lv_font_montserrat_20, fg, 0, y, text);
+  lv_obj_align(l, LV_ALIGN_LEFT_MID, LCD_W / 2 - 70, y);
+}
+static void setupTurnsDraw() {
+  bool can = su.players > 1;
+  checkRow(SU_TRACKY, su.track && can, can, "Track turns");
+  checkRow(SU_TIMERY, su.timer && su.track && can, su.track && can, "Turn timer");
+  lv_obj_t* go = box(root);
+  lv_obj_set_size(go, 170, 50);
+  lv_obj_set_style_radius(go, 25, 0);
+  lv_obj_set_style_bg_opa(go, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(go, C_ACCENT, 0);
+  lv_obj_align(go, LV_ALIGN_CENTER, 0, SU_STARTY);
+  label(go, &lv_font_montserrat_20, lv_color_hex(0x000000), 0, 0, "START");
+  if (!can) label(root, &lv_font_montserrat_14, C_MUTED, 0, 118, "turns need 2+ players");
+}
+// Tap on the turns page: toggle a box, or Start the game.
+static void setupConfirm();
+static void setupTurnsTap(int x, int y) {
+  int dy = y - LCD_H / 2;
+  bool can = su.players > 1;
+  (void)x;
+  if (dy > SU_STARTY - 32 && dy < SU_STARTY + 32) { setupConfirm(); return; }
+  if (can && dy > SU_TRACKY - 26 && dy < SU_TRACKY + 26) { su.track = !su.track; haptic(Buzz::Press); showSetup(3); return; }
+  if (dy > SU_TIMERY - 26 && dy < SU_TIMERY + 26) {
+    if (!(can && su.track)) { haptic(Buzz::Edge); return; }
+    su.timer = !su.timer; haptic(Buzz::Press); showSetup(3); return;
+  }
 }
 
 static void pageDots(int page) {
@@ -290,9 +330,7 @@ static void showSetup(int page) {
     wheelSetIcons(su.wheel, root, presetIcon);
     wheelDraw(su.wheel);
   } else if (page == 3) {
-    if (su.players < 2) su.turns = 0;
-    wheelBuild(su.wheel, root, su.players < 2 ? 1 : 3, turnsItem, su.turns);
-    wheelDraw(su.wheel);
+    setupTurnsDraw();
   } else {
     su.big = label(root, &font_num120, C_TXT, 0, -4, "");
     label(root, &lv_font_montserrat_14, C_MUTED, 0, 92, "turn to set  -  tap for next");
@@ -302,7 +340,7 @@ static void showSetup(int page) {
 }
 
 static void setupKnob(int d, uint32_t now) {
-  if (su.page == 3) { if (wheelMove(su.wheel, d)) su.turns = su.wheel.idx; return; }
+  if (su.page == 3) { haptic(Buzz::Edge); return; }
   if (su.page == 0) {
     if (wheelMove(su.wheel, d)) {
       su.preset = su.wheel.idx;
@@ -331,11 +369,11 @@ static void setupKnob(int d, uint32_t now) {
 
 static void setupConfirm() {
   haptic(Buzz::Press);
-  if (su.page == 3) su.turns = su.wheel.idx;
   if (su.page < 3) { showSetup(su.page + 1); return; }
   G->newGame(su.preset, su.players, su.start);
-  G->s.timerCfg = su.turns == 2 ? 0x80 : 0;
-  su.pendingRoll = su.turns != 0 && su.players > 1;
+  bool track = su.track && su.players > 1;
+  G->s.timerCfg = su.timer ? 0 : 0x80;
+  su.pendingRoll = track;
   link_new_game();
   S->lastPreset = su.preset; S->lastPlayers = su.players; S->lastStart = su.start;
   g_settingsDirty = true;
@@ -2517,7 +2555,7 @@ void ui_gesture(const GestEvt& e, uint32_t now) {
   }
   if (e.g == Gest::Tap) {
     Wheel* w = cur == Scr::Menu ? &mn.wheel : cur == Scr::History ? &hw_ : (cur == Scr::Setup && su.page == 0) ? &su.wheel
-             : (cur == Scr::Setup && su.page == 3) ? &su.wheel : cur == Scr::Names ? &nm.wheel : cur == Scr::Seats ? &seatsW : (cur == Scr::Joining && tbl.n) ? &tbl.w : nullptr;
+             : cur == Scr::Names ? &nm.wheel : cur == Scr::Seats ? &seatsW : (cur == Scr::Joining && tbl.n) ? &tbl.w : nullptr;
     int row = wheelRowAt(e.y);
     if (w && row != 0 && !(cur == Scr::Menu && mn.editing) && !(cur == Scr::History && !G->s.logCount)) {
       int target = w->idx + row;
@@ -2525,7 +2563,6 @@ void ui_gesture(const GestEvt& e, uint32_t now) {
         mn.confirm = false;
         wheelMove(*w, row);
         if (cur == Scr::Setup && su.page == 0) { su.preset = su.wheel.idx; su.start = PRESETS[su.preset].start; }
-        if (cur == Scr::Setup && su.page == 3) su.turns = su.wheel.idx;
         if (cur == Scr::Menu) {
           uint8_t id = mn.ids[mn.wheel.idx];
           bool careful = id == M_UNDO || id == M_RESTART || id == M_NEW || id == M_LEAVE || id == M_TAKEOVER ||
@@ -2538,7 +2575,7 @@ void ui_gesture(const GestEvt& e, uint32_t now) {
   }
   switch (cur) {
     case Scr::Setup:
-      if (e.g == Gest::Tap) setupConfirm();
+      if (e.g == Gest::Tap) { if (su.page == 3) setupTurnsTap(e.x, e.y); else setupConfirm(); }
       else if (e.g == Gest::Long || e.g == Gest::SwipeR) {
         haptic(Buzz::Long);
         if (su.page > 0) showSetup(su.page - 1);
@@ -2618,6 +2655,21 @@ static void battCheck(uint32_t now) {
 }
 
 void ui_tick(uint32_t now) {
+  {   // the turn moved (passed here, on another dial, or rolled): select that player if this dial controls them.
+      // Players can still tap other seats afterwards; that doesn't pass the turn.
+    static uint8_t lastTurn = NOBODY;
+    static uint16_t lastTurnNum = 0;
+    if (G->s.turn != lastTurn || G->s.turnNum != lastTurnNum) {
+      bool busy = cur != Scr::Game || rg.ov || dm.ov || roll.on;   // wait until the ring / damage panel closes
+      if (!busy) {
+        lastTurn = G->s.turn; lastTurnNum = G->s.turnNum;
+        if (turnsOn() && G->s.turn != G->s.sel) {
+          selectPlayer(G->s.turn);
+          if (G->s.sel == G->s.turn) refreshGame(now);
+        }
+      }
+    }
+  }
   {
     static uint32_t lastBatt = 0;
     if (now - lastBatt > 5000) { lastBatt = now; battCheck(now); }
