@@ -146,7 +146,7 @@ void historyKnob(int d);
 void historyGesture(const GestEvt& e, uint32_t now);
 
 // ---------------------------------------------------------------- names, keyboard, seats (ui_names.cpp)
-enum KbMode : uint8_t { KB_PLAYER, KB_DIAL, KB_HOSTPIN, KB_JOINPIN, KB_ROSTER };
+enum KbMode : uint8_t { KB_PLAYER, KB_DIAL, KB_HOSTPIN, KB_JOINPIN, KB_ROSTER, KB_GROUP };
 void showNames(uint8_t player);
 void showRosterManager();
 void showKeys(uint8_t mode, bool fromSettings = false);

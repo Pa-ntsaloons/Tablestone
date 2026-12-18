@@ -18,10 +18,14 @@ struct Settings {
   uint8_t hideTimer;        // 1 = track turns without showing a clock (fits in old padding)
 };
 
-constexpr int ROSTER_N = 16;
+constexpr int ROSTER_N = 32;
+constexpr int GROUPS_N = 8;            // playgroups: one bit each in Roster::groups
 struct Roster {
   uint8_t count;
-  char names[ROSTER_N][NAME_LEN];   // most recently used first
+  char names[ROSTER_N][NAME_LEN];      // most recently used first
+  uint8_t groups[ROSTER_N];            // bit g = this name is in playgroup g
+  uint8_t groupCount;
+  char groupNames[GROUPS_N][NAME_LEN];
 };
 
 void storage_init();

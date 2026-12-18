@@ -1,152 +1,300 @@
-// Player names (from the saved roster or typed), Settings > Saved names, the round keyboard (names and
-// PINs), and "My players" (which players this dial controls).
+// Player names (from the saved roster or typed), Settings > Saved names with playgroup folders, the round
+// keyboard (names and PINs), and "My players" (which players this dial controls).
 #include "ui_internal.h"
 #include <ctype.h>
 
 Roster roster;
 
+// What a row of the names wheel does. The rows are rebuilt each time the list is shown.
+enum RowK : uint8_t {
+  R_NEWNAME, R_NEWGROUP, R_GROUP, R_NAME, R_NONAME, R_BACK, R_DONE, R_SEAT,   // lists
+  R_RENAME, R_TOGGLE, R_DELETE,                                                // one name's actions
+  R_PICK, R_MEMBERS, R_GRENAME, R_GDELETE,                                     // one playgroup's actions
+};
+struct Row { uint8_t k, v; };
+constexpr int MAX_ROWS = ROSTER_N + GROUPS_N + 6;
+
 static struct {
   Wheel wheel;
+  Row rows[MAX_ROWS];
+  int nRows;
   uint8_t player;
-  bool manage;        // opened from Settings: add / rename / delete saved names
-  int edit = -1;      // manage: name whose actions are showing (-1 = the list)
-  int kbEdit = -1;    // keyboard: name being renamed (-1 = a new one)
+  bool manage;        // opened from Settings: add / rename / delete saved names and playgroups
+  int group = -1;     // inside this playgroup's folder (-1 = all names)
+  int edit = -1;      // manage: name whose actions are showing (-1 = a list)
+  bool pick;          // manage: ticking which names are in the open playgroup
+  int kbEdit = -1;    // keyboard: name or playgroup being renamed (-1 = a new one)
   bool delConfirm;
 } nm;
 
-// ---------------------------------------------------------------- name a player
-// Most recently used names go to the front of the roster.
-static void rosterUse(const char* s) {
-  if (!s[0]) return;
-  int at = -1;
-  for (int i = 0; i < roster.count; i++) if (!strcmp(roster.names[i], s)) at = i;
+// ---------------------------------------------------------------- roster changes
+static bool inGroup(int i, int g) { return (roster.groups[i] >> g) & 1; }
+
+static int groupSize(int g) {
+  int n = 0;
+  for (int i = 0; i < roster.count; i++) n += inGroup(i, g);
+  return n;
+}
+
+static int findName(const char* s) {
+  for (int i = 0; i < roster.count; i++) if (!strcmp(roster.names[i], s)) return i;
+  return -1;
+}
+
+// Put a name at the front (most recent first), keeping its playgroups; a new one pushes out the oldest when full.
+static int rosterFront(const char* s, uint8_t addGroups) {
+  int at = findName(s);
+  uint8_t bits = at >= 0 ? roster.groups[at] : 0;
   int last = at >= 0 ? at : (roster.count < ROSTER_N ? roster.count++ : ROSTER_N - 1);
-  for (int i = last; i > 0; i--) memcpy(roster.names[i], roster.names[i - 1], NAME_LEN);
+  for (int i = last; i > 0; i--) {
+    memcpy(roster.names[i], roster.names[i - 1], NAME_LEN);
+    roster.groups[i] = roster.groups[i - 1];
+  }
   cpyStr(roster.names[0], s, NAME_LEN);
+  roster.groups[0] = bits | addGroups;
+  storage_save_roster(roster);
+  return 0;
+}
+
+static void rosterDelete(int i) {
+  for (int k = i; k < roster.count - 1; k++) {
+    memcpy(roster.names[k], roster.names[k + 1], NAME_LEN);
+    roster.groups[k] = roster.groups[k + 1];
+  }
+  roster.count--;
   storage_save_roster(roster);
 }
 
+// Remove a playgroup; its names stay saved. Higher playgroups move down one bit.
+static void groupDelete(int g) {
+  for (int i = 0; i < roster.count; i++) {
+    uint8_t b = roster.groups[i];
+    roster.groups[i] = (b & ((1 << g) - 1)) | ((b >> (g + 1)) << g);
+  }
+  for (int k = g; k < roster.groupCount - 1; k++) memcpy(roster.groupNames[k], roster.groupNames[k + 1], NAME_LEN);
+  roster.groupCount--;
+  storage_save_roster(roster);
+}
+
+static uint8_t groupBit() { return nm.group >= 0 ? 1 << nm.group : 0; }
+
+// ---------------------------------------------------------------- the list
+static void addRow(uint8_t k, uint8_t v = 0) {
+  if (nm.nRows < MAX_ROWS) nm.rows[nm.nRows++] = {k, v};
+}
+
+static void addNames() {
+  for (int i = 0; i < roster.count; i++) if (nm.group < 0 || inGroup(i, nm.group)) addRow(R_NAME, i);
+}
+
+static void buildRows() {
+  nm.nRows = 0;
+  if (!nm.manage) {                                     // naming a player in a game
+    if (nm.group >= 0) {
+      if (groupSize(nm.group)) addRow(R_SEAT);
+      addNames();
+      addRow(R_NEWNAME);
+    } else {
+      addRow(R_NEWNAME);
+      for (int g = 0; g < roster.groupCount; g++) addRow(R_GROUP, g);
+      addNames();
+      addRow(R_NONAME);
+    }
+    addRow(R_BACK);
+  } else if (nm.edit >= 0) {                            // one saved name
+    addRow(R_RENAME);
+    for (int g = 0; g < roster.groupCount; g++) addRow(R_TOGGLE, g);
+    addRow(R_DELETE);
+    addRow(R_BACK);
+  } else if (nm.pick) {                                 // which names are in this playgroup
+    for (int i = 0; i < roster.count; i++) addRow(R_PICK, i);
+    addRow(R_DONE);
+  } else if (nm.group >= 0) {                           // one playgroup
+    addRow(R_NEWNAME);
+    addNames();
+    if (roster.count) addRow(R_MEMBERS);
+    addRow(R_GRENAME);
+    addRow(R_GDELETE);
+    addRow(R_BACK);
+  } else {                                              // Settings > Saved names
+    addRow(R_NEWNAME);
+    if (roster.groupCount < GROUPS_N) addRow(R_NEWGROUP);
+    for (int g = 0; g < roster.groupCount; g++) addRow(R_GROUP, g);
+    addNames();
+    addRow(R_BACK);
+  }
+}
+
+static int rowOf(uint8_t k, int v = 0) {
+  for (int i = 0; i < nm.nRows; i++) if (nm.rows[i].k == k && nm.rows[i].v == v) return i;
+  return -1;
+}
+
+static void rowText(int i, char* out, int n) {
+  const Row& r = nm.rows[i];
+  switch (r.k) {
+    case R_NEWNAME: snprintf(out, n, nm.manage ? "+ Add name" : "+ New name"); break;
+    case R_NEWGROUP: snprintf(out, n, "+ New playgroup"); break;
+    case R_GROUP: snprintf(out, n, LV_SYMBOL_DIRECTORY " %s (%d)", roster.groupNames[r.v], groupSize(r.v)); break;
+    case R_NAME: snprintf(out, n, "%s", roster.names[r.v]); break;
+    case R_NONAME: snprintf(out, n, "No name"); break;
+    case R_BACK: snprintf(out, n, "Back"); break;
+    case R_DONE: snprintf(out, n, "Done"); break;
+    case R_SEAT: snprintf(out, n, "Seat group from P%d", nm.player + 1); break;
+    case R_RENAME: snprintf(out, n, "Rename"); break;
+    case R_TOGGLE:
+      snprintf(out, n, inGroup(nm.edit, r.v) ? LV_SYMBOL_OK " In %s" : "Add to %s", roster.groupNames[r.v]);
+      break;
+    case R_DELETE: snprintf(out, n, nm.delConfirm ? "Tap again to delete" : "Delete"); break;
+    case R_PICK:
+      snprintf(out, n, "%s%s", inGroup(r.v, nm.group) ? LV_SYMBOL_OK " " : "", roster.names[r.v]);
+      break;
+    case R_MEMBERS: snprintf(out, n, "Choose names"); break;
+    case R_GRENAME: snprintf(out, n, "Rename playgroup"); break;
+    case R_GDELETE: snprintf(out, n, nm.delConfirm ? "Tap again to delete" : "Delete playgroup"); break;
+  }
+}
+
+// Show the list for the current state. focus: a row number, or -1 for the natural first row.
+static void showList(int focus = -1) {
+  cur = Scr::Names;
+  nm.delConfirm = false;
+  buildRows();
+  newRoot();
+  char t[48];
+  lv_color_t tc = C_ACCENT;
+  if (!nm.manage) {
+    tc = pcol(nm.player);
+    if (nm.group >= 0) snprintf(t, sizeof t, "P%d  " LV_SYMBOL_DIRECTORY " %s", nm.player + 1, roster.groupNames[nm.group]);
+    else snprintf(t, sizeof t, "NAME FOR PLAYER %d", nm.player + 1);
+  } else if (nm.edit >= 0) snprintf(t, sizeof t, "%s", roster.names[nm.edit]);
+  else if (nm.pick) snprintf(t, sizeof t, "IN %s", roster.groupNames[nm.group]);
+  else if (nm.group >= 0) snprintf(t, sizeof t, LV_SYMBOL_DIRECTORY " %s", roster.groupNames[nm.group]);
+  else snprintf(t, sizeof t, "SAVED NAMES (%d/%d)", roster.count, ROSTER_N);
+  label(root, &lv_font_montserrat_14, tc, 0, -150, t);
+  if (focus < 0 || focus >= nm.nRows) {
+    focus = 0;
+    if (!nm.manage && nm.group < 0 && nm.nRows > 3) focus = 1;   // skip "+ New name" when there's a list
+  }
+  wheelBuild(nm.wheel, root, nm.nRows, rowText, focus);
+  wheelDraw(nm.wheel);
+}
+
+void showNames(uint8_t player) {
+  nm.manage = false;
+  nm.group = -1;
+  nm.edit = -1;
+  nm.pick = false;
+  nm.player = player;
+  showList();
+}
+
+void showRosterManager() {
+  nm.manage = true;
+  nm.group = -1;
+  nm.edit = -1;
+  nm.pick = false;
+  showList();
+}
+
+// ---------------------------------------------------------------- choosing
 static void assignName(const char* s) {
   G->setName(nm.player, s);
-  rosterUse(s);
+  if (s[0]) rosterFront(s, groupBit());
   link_local_name(nm.player);
   haptic(Buzz::Long);
   showGame();
 }
 
-static void namesItem(int i, char* out, int n) {
-  if (i == 0) snprintf(out, n, "+ New name");
-  else if (i <= roster.count) snprintf(out, n, "%s", roster.names[i - 1]);
-  else if (i == roster.count + 1) snprintf(out, n, "No name");
-  else snprintf(out, n, "Back");
-}
-
-void showNames(uint8_t player) {
-  cur = Scr::Names;
-  nm.manage = false;
-  nm.player = player;
-  newRoot();
-  char t[32];
-  snprintf(t, sizeof t, "NAME FOR PLAYER %d", player + 1);
-  label(root, &lv_font_montserrat_14, pcol(player), 0, -150, t);
-  wheelBuild(nm.wheel, root, roster.count + 3, namesItem, roster.count ? 1 : 0);
-  wheelDraw(nm.wheel);
-}
-
-// ---------------------------------------------------------------- Settings > Saved names: add, rename, delete
-static void rosterItem(int i, char* out, int n) {
-  if (nm.edit >= 0) {
-    if (i == 0) snprintf(out, n, "Rename");
-    else if (i == 1) snprintf(out, n, nm.delConfirm ? "Tap again to delete" : "Delete");
-    else snprintf(out, n, "Back");
-    return;
+// Name players in turn, starting at the one being named, with the playgroup's names (only players this dial controls).
+static void seatGroup() {
+  int np = G->s.nPlayers, p = nm.player, done = 0;
+  for (int i = 0; i < roster.count && done < np; i++) {
+    if (!inGroup(i, nm.group)) continue;
+    while (done < np && !mine(p)) { p = (p + 1) % np; done++; }
+    if (done >= np) break;
+    G->setName(p, roster.names[i]);
+    link_local_name(p);
+    p = (p + 1) % np;
+    done++;
   }
-  if (i == 0) snprintf(out, n, "+ Add name");
-  else if (i <= roster.count) snprintf(out, n, "%s", roster.names[i - 1]);
-  else snprintf(out, n, "Back");
+  haptic(Buzz::Long);
+  showGame();
 }
 
-static void showRoster(int focus = -1) {
-  cur = Scr::Names;
-  nm.manage = true;
-  nm.delConfirm = false;
-  newRoot();
-  char t[40];
-  if (nm.edit >= 0) snprintf(t, sizeof t, "%s", roster.names[nm.edit]);
-  else snprintf(t, sizeof t, "SAVED NAMES (%d/%d)", roster.count, ROSTER_N);
-  label(root, &lv_font_montserrat_14, C_ACCENT, 0, -150, t);
-  int cnt = nm.edit >= 0 ? 3 : roster.count + 2;
-  wheelBuild(nm.wheel, root, cnt, rosterItem, focus >= 0 && focus < cnt ? focus : 0);
-  wheelDraw(nm.wheel);
-}
-
-void showRosterManager() {
-  nm.edit = -1;
-  showRoster();
-}
-
-static void rosterSave(const char* s) {
-  if (nm.kbEdit >= 0 && nm.kbEdit < roster.count) {
-    cpyStr(roster.names[nm.kbEdit], s, NAME_LEN);
-  } else {
-    if (roster.count >= ROSTER_N) roster.count = ROSTER_N - 1;   // full: drop the oldest (last)
-    for (int i = roster.count; i > 0; i--) memcpy(roster.names[i], roster.names[i - 1], NAME_LEN);
-    cpyStr(roster.names[0], s, NAME_LEN);
-    roster.count++;
-  }
-  storage_save_roster(roster);
-}
-
-// Leave one name's actions, back to the list with that name highlighted.
-static void rosterToList() {
-  int back = nm.edit + 1;
-  nm.edit = -1;
-  showRoster(back);
-}
-
-static void rosterTap() {
-  int i = nm.wheel.idx;
-  haptic(Buzz::Press);
-  if (nm.edit >= 0) {
-    if (i == 0) { nm.kbEdit = nm.edit; showKeys(KB_ROSTER, true); }
-    else if (i == 1) {
-      if (!nm.delConfirm) { nm.delConfirm = true; wheelDraw(nm.wheel); return; }
-      for (int k = nm.edit; k < roster.count - 1; k++) memcpy(roster.names[k], roster.names[k + 1], NAME_LEN);
-      roster.count--;
-      storage_save_roster(roster);
-      haptic(Buzz::Long);
-      int back = nm.edit + 1;
-      nm.edit = -1;
-      showRoster(back < roster.count + 1 ? back : roster.count);
-    } else rosterToList();
-    return;
-  }
-  if (i == 0) { nm.kbEdit = -1; showKeys(KB_ROSTER, true); }
-  else if (i <= roster.count) { nm.edit = i - 1; showRoster(0); }
-  else { nm.manage = false; showMenu(true); }
-}
-
-static void rosterBack() {
-  if (nm.edit >= 0) rosterToList();
-  else { nm.manage = false; showMenu(true); }
-}
-
-static void namesTap() {
-  if (nm.manage) { rosterTap(); return; }
-  int i = nm.wheel.idx;
-  haptic(Buzz::Press);
-  if (i == 0) showKeys(KB_PLAYER);
-  else if (i <= roster.count) { char s[NAME_LEN]; memcpy(s, roster.names[i - 1], NAME_LEN); assignName(s); }
-  else if (i == roster.count + 1) assignName("");
+// Up one level, with the row we came from highlighted.
+static void namesBack() {
+  if (nm.edit >= 0) { int e = nm.edit; nm.edit = -1; buildRows(); showList(rowOf(R_NAME, e)); return; }
+  if (nm.pick) { nm.pick = false; buildRows(); showList(rowOf(R_MEMBERS)); return; }
+  if (nm.group >= 0) { int g = nm.group; nm.group = -1; buildRows(); showList(rowOf(R_GROUP, g)); return; }
+  if (nm.manage) { nm.manage = false; showMenu(true); }
   else showGame();
 }
 
-void namesKnob(int d) { wheelMove(nm.wheel, d); }
+static void namesTap() {
+  if (nm.wheel.idx < 0 || nm.wheel.idx >= nm.nRows) return;
+  Row r = nm.rows[nm.wheel.idx];
+  haptic(Buzz::Press);
+  switch (r.k) {
+    case R_NEWNAME: nm.kbEdit = -1; if (nm.manage) showKeys(KB_ROSTER, true); else showKeys(KB_PLAYER); break;
+    case R_NEWGROUP: nm.kbEdit = -1; showKeys(KB_GROUP, true); break;
+    case R_GROUP: nm.group = r.v; showList(); break;
+    case R_NAME:
+      if (nm.manage) { nm.edit = r.v; showList(); }
+      else { char s[NAME_LEN]; memcpy(s, roster.names[r.v], NAME_LEN); assignName(s); }
+      break;
+    case R_NONAME: assignName(""); break;
+    case R_SEAT: seatGroup(); break;
+    case R_BACK: case R_DONE: namesBack(); break;
+    case R_RENAME: nm.kbEdit = nm.edit; showKeys(KB_ROSTER, true); break;
+    case R_TOGGLE:
+      roster.groups[nm.edit] ^= 1 << r.v;
+      storage_save_roster(roster);
+      wheelDraw(nm.wheel);
+      break;
+    case R_PICK:
+      roster.groups[r.v] ^= 1 << nm.group;
+      storage_save_roster(roster);
+      wheelDraw(nm.wheel);
+      break;
+    case R_DELETE: {
+      if (!nm.delConfirm) { nm.delConfirm = true; wheelDraw(nm.wheel); return; }
+      int e = nm.edit;
+      rosterDelete(e);
+      haptic(Buzz::Long);
+      nm.edit = -1;
+      buildRows();
+      int f = rowOf(R_NAME, e);                       // the next name along, else the one before
+      if (f < 0 && e > 0) f = rowOf(R_NAME, e - 1);
+      showList(f);
+      break;
+    }
+    case R_MEMBERS: nm.pick = true; showList(); break;
+    case R_GRENAME: nm.kbEdit = nm.group; showKeys(KB_GROUP, true); break;
+    case R_GDELETE: {
+      if (!nm.delConfirm) { nm.delConfirm = true; wheelDraw(nm.wheel); return; }
+      int g = nm.group;
+      groupDelete(g);
+      haptic(Buzz::Long);
+      nm.group = -1;
+      buildRows();
+      int f = rowOf(R_GROUP, g < roster.groupCount ? g : g - 1);
+      showList(f >= 0 ? f : 0);
+      break;
+    }
+  }
+}
+
+void namesKnob(int d) {
+  bool was = nm.delConfirm;
+  nm.delConfirm = false;
+  if (!wheelMove(nm.wheel, d) && was) wheelDraw(nm.wheel);
+}
 
 void namesGesture(const GestEvt& e, uint32_t now) {
-  if (e.g == Gest::Tap && wheelTapRow(nm.wheel, e.y)) return;
+  if (e.g == Gest::Tap && wheelTapRow(nm.wheel, e.y)) { nm.delConfirm = false; wheelDraw(nm.wheel); return; }
   if (e.g == Gest::Tap) namesTap();
-  else if (isBack(e)) { haptic(Buzz::Long); if (nm.manage) rosterBack(); else showGame(); }
+  else if (isBack(e)) { haptic(Buzz::Long); namesBack(); }
 }
 
 // ---------------------------------------------------------------- round keyboard
@@ -204,6 +352,8 @@ void showKeys(uint8_t mode, bool fromSettings) {
   kb.buf[0] = 0;
   if (mode == KB_DIAL) cpyStr(kb.buf, S->dialName, NAME_LEN);
   if (mode == KB_ROSTER && nm.kbEdit >= 0 && nm.kbEdit < roster.count) cpyStr(kb.buf, roster.names[nm.kbEdit], NAME_LEN);
+  if (mode == KB_GROUP && nm.kbEdit >= 0 && nm.kbEdit < roster.groupCount)
+    cpyStr(kb.buf, roster.groupNames[nm.kbEdit], NAME_LEN);
   int bs = kbPin() ? 54 : 34, rad = kbPin() ? 138 : 158;
   for (int k = 0; k < kb.n; k++) {
     float a = keyAngle(k) * DEG_TO_RAD;
@@ -222,6 +372,7 @@ void showKeys(uint8_t mode, bool fromSettings) {
     case KB_PLAYER: snprintf(t, sizeof t, "PLAYER %d", nm.player + 1); tc = pcol(nm.player); break;
     case KB_DIAL: snprintf(t, sizeof t, "NAME THIS DIAL"); break;
     case KB_ROSTER: snprintf(t, sizeof t, nm.kbEdit >= 0 ? "RENAME" : "NEW SAVED NAME"); break;
+    case KB_GROUP: snprintf(t, sizeof t, nm.kbEdit >= 0 ? "RENAME PLAYGROUP" : "NEW PLAYGROUP"); break;
     case KB_HOSTPIN: snprintf(t, sizeof t, "CHOOSE A 4-DIGIT PIN"); break;
     default: snprintf(t, sizeof t, "PIN FOR %s", kb.joinName); break;
   }
@@ -243,8 +394,7 @@ void showJoinPin(const uint8_t* mac, const char* tableName) {
 
 static void keysBack() {
   switch (kb.mode) {
-    case KB_PLAYER: showNames(nm.player); break;
-    case KB_ROSTER: showRoster(0); break;
+    case KB_PLAYER: case KB_ROSTER: case KB_GROUP: showList(nm.wheel.idx); break;
     case KB_DIAL: showMenu(true); break;
     case KB_HOSTPIN: if (kb.fromSettings) showMenu(true); else showLock(); break;
     default: showJoining(); break;
@@ -257,10 +407,30 @@ static void keysDone() {
   switch (kb.mode) {
     case KB_PLAYER: assignName(kb.buf); break;
     case KB_ROSTER: {
-      rosterSave(kb.buf);
-      int back = nm.kbEdit >= 0 ? nm.kbEdit + 1 : 1;
+      int at = nm.kbEdit;
+      if (at >= 0 && at < roster.count) { cpyStr(roster.names[at], kb.buf, NAME_LEN); storage_save_roster(roster); }
+      else at = rosterFront(kb.buf, groupBit());
       nm.edit = -1;
-      showRoster(back);
+      buildRows();
+      showList(rowOf(R_NAME, at));
+      break;
+    }
+    case KB_GROUP: {
+      if (nm.kbEdit >= 0 && nm.kbEdit < roster.groupCount) {
+        cpyStr(roster.groupNames[nm.kbEdit], kb.buf, NAME_LEN);
+        storage_save_roster(roster);
+        buildRows();
+        showList(rowOf(R_GRENAME));
+        break;
+      }
+      if (roster.groupCount >= GROUPS_N) { showList(); break; }
+      int g = roster.groupCount++;
+      cpyStr(roster.groupNames[g], kb.buf, NAME_LEN);
+      for (int i = 0; i < roster.count; i++) roster.groups[i] &= ~(1 << g);
+      storage_save_roster(roster);
+      nm.group = g;                                     // open the new folder, ready to choose its names
+      buildRows();
+      showList(rowOf(R_MEMBERS));
       break;
     }
     case KB_DIAL:

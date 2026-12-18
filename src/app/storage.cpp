@@ -1,5 +1,6 @@
 #include "storage.h"
 #include <Preferences.h>
+#include <string.h>
 
 static Preferences prefs;
 static constexpr uint32_t SET_MAGIC = 0x4C4B5334;  // "LKS4"
@@ -34,9 +35,22 @@ void storage_save_join(const JoinSaved& j) { prefs.putBytes("join", &j, sizeof(J
 void storage_clear_join() { prefs.remove("join"); }
 
 bool storage_load_roster(Roster& r) {
-  if (prefs.getBytesLength("roster") != sizeof(Roster)) { r.count = 0; return false; }
+  memset(&r, 0, sizeof r);
+  size_t len = prefs.getBytesLength("roster");
+  struct RosterV1 { uint8_t count; char names[16][NAME_LEN]; };   // before playgroups: 16 names, no groups
+  if (len == sizeof(RosterV1)) {
+    RosterV1 old;
+    prefs.getBytes("roster", &old, sizeof old);
+    r.count = old.count <= 16 ? old.count : 0;
+    memcpy(r.names, old.names, sizeof old.names);
+    return true;
+  }
+  if (len != sizeof(Roster)) return false;
   prefs.getBytes("roster", &r, sizeof(Roster));
   if (r.count > ROSTER_N) r.count = 0;
+  if (r.groupCount > GROUPS_N) r.groupCount = 0;
+  for (auto& n : r.names) n[NAME_LEN - 1] = 0;
+  for (auto& n : r.groupNames) n[NAME_LEN - 1] = 0;
   return true;
 }
 
