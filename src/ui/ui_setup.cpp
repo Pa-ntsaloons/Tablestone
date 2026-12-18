@@ -14,6 +14,7 @@ static struct {
   bool track = false, timer = true;   // turns page check boxes (timer is greyed out while track is off)
   int16_t start = 40;
   int who = WHO_NUMBERS;   // who's playing page: a WhoRow
+  char names[MAXP][PNAME_LEN];   // chosen on the who's playing page; given to the game at Start
   Wheel wheel;
   lv_obj_t* big = nullptr;
 } su;
@@ -73,8 +74,11 @@ static void whoItem(int i, char* out, int n) {
 // Names for the new game's seats (the game keeps the last game's names unless told otherwise).
 static void whoApply() {
   if (su.who == WHO_SAME) return;
-  for (int i = 0; i < MAXP; i++) G->setName(i, "");   // a playgroup's names are picked seat by seat after Start
+  for (int i = 0; i < MAXP; i++) G->setName(i, i < su.players ? su.names[i] : "");
 }
+
+void setupNamesDone() { showSetup(PG_START); }
+void setupNamesBack() { showSetup(PG_WHO); }
 
 // ---- turns page: two check boxes and a Start button
 constexpr int SU_TRACKY = -54, SU_TIMERY = 2, SU_STARTY = 78;
@@ -201,7 +205,12 @@ void setupKnob(int d, uint32_t now) {
 
 static void setupConfirm() {
   haptic(Buzz::Press);
-  if (su.page == PG_WHO) su.who = whoRows[su.wheel.idx];
+  if (su.page == PG_WHO) {
+    su.who = whoRows[su.wheel.idx];
+    memset(su.names, 0, sizeof su.names);
+    if (su.who == WHO_PICK) { showNamesForSetup(-1, su.players, su.names); return; }   // name the seats now
+    if (su.who >= WHO_GROUP) { showNamesForSetup(su.who - WHO_GROUP, su.players, su.names); return; }
+  }
   if (su.page < PG_TURNS) { showSetup(su.page + 1); return; }
   G->newGame(su.preset, su.players, su.start);
   whoApply();
@@ -210,9 +219,7 @@ static void setupConfirm() {
   link_new_game();
   S->lastPreset = su.preset; S->lastPlayers = su.players; S->lastStart = su.start;
   g_settingsDirty = true;
-  if (su.who == WHO_PICK) showNamesForSetup();      // name each seat in turn, then setupFinish()
-  else if (su.who >= WHO_GROUP) showNamesForSetup(su.who - WHO_GROUP);
-  else setupFinish();
+  setupFinish();
 }
 
 // After a new game is set up (and its seats named, if chosen).

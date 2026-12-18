@@ -87,9 +87,11 @@ void newRoot() {
 }
 
 // Turn the whole screen to the quarter nearest a player's seat (arena view, face-text on), as the ring does.
-void faceSeat(int player) {
-  if (!S->faceText || G->s.nPlayers < 2 || gv.view != View::Arena || player < 0) return;
-  int q = ((seatFacing(player) + 45) / 90) % 4;   // quarter turns clockwise
+void faceSeat(int player, int n) {
+  if (!n) n = G->s.nPlayers;
+  if (!S->faceText || n < 2 || gv.view != View::Arena || player < 0) return;
+  int a = (((int)lroundf(seatAngle(player, n) - 90.0f)) % 360 + 360) % 360;
+  int q = ((a + 45) / 90) % 4;                    // quarter turns clockwise
   display_set_rotation((4 - q) % 4);              // LVGL's quarters turn the other way
 }
 

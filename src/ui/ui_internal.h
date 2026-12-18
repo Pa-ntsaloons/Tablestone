@@ -49,7 +49,7 @@ lv_obj_t* roundBtn(lv_obj_t* par, int x, int y, int size, lv_color_t bg, const c
 lv_obj_t* overlay(int border, lv_color_t borderColor);   // full-screen black circle over the current screen
 lv_color_t* psramCanvas(int w, int h, int count = 1);  // canvas pixels in PSRAM
 void newRoot();
-void faceSeat(int player);   // after newRoot: turn this screen toward a player
+void faceSeat(int player, int nPlayers = 0);   // after newRoot: turn this screen toward a player (0 = this game)
 const lv_font_t* numFont(int v, bool big);
 void battText(char* out, int n);               // battery symbol + percent (charging symbol on USB)
 void cpyStr(char* d, const char* s, int n);
@@ -137,6 +137,8 @@ bool damageTick(uint32_t now);                 // true if it closed itself
 void setupInit();
 void showSetup(int page);
 void setupFinish();             // a new game is ready: host picks its seats, else the game
+void setupNamesDone();          // seat names chosen: on to the next setup page
+void setupNamesBack();          // backed out of naming: WHO'S PLAYING again
 void setupKnob(int d, uint32_t now);
 void setupGesture(const GestEvt& e, uint32_t now);
 
@@ -152,7 +154,9 @@ void historyGesture(const GestEvt& e, uint32_t now);
 // ---------------------------------------------------------------- names, keyboard, seats (ui_names.cpp)
 enum KbMode : uint8_t { KB_PLAYER, KB_DIAL, KB_HOSTPIN, KB_JOINPIN, KB_ROSTER, KB_GROUP };
 void showNames(uint8_t player);
-void showNamesForSetup(int group = -1);   // name every seat in turn (from a playgroup, if given), then setupFinish()
+// Name seats in turn (from a playgroup, if given) into names[], then setupNamesDone() (or setupNamesBack()).
+void showNamesForSetup(int group, int players, char (*names)[PNAME_LEN]);
+void showNamesForJoin();          // joined dial, new game from the host: name this dial's players, then the game
 void showRosterManager();
 void showKeys(uint8_t mode, bool fromSettings = false);
 void showJoinPin(const uint8_t* mac, const char* tableName);
