@@ -197,7 +197,9 @@ static void showList(int focus = -1) {
   nm.delConfirm = false;
   buildRows();
   newRoot();
-  if (!nm.manage) faceSeat(nm.player, nm.chain == CH_SETUP ? nm.chainN : 0);
+  // Renaming one player in a game turns to face them; naming everyone at the start stays upright (one person
+  // usually does it, or the dial is passed round).
+  if (!nm.manage && !nm.chain) faceSeat(nm.player);
   char t[48];
   lv_color_t tc = C_ACCENT;
   if (!nm.manage) {
@@ -464,7 +466,7 @@ void showKeys(uint8_t mode, bool fromSettings) {
   kb.keys = kbPin() ? DIGITS : LETTERS;
   kb.n = kbPin() ? (int)(sizeof DIGITS / sizeof DIGITS[0]) : (int)(sizeof LETTERS / sizeof LETTERS[0]);
   newRoot();
-  if (mode == KB_PLAYER) faceSeat(nm.player);
+  if (mode == KB_PLAYER && !nm.chain) faceSeat(nm.player);
   kb.buf[0] = 0;
   if (mode == KB_DIAL) cpyStr(kb.buf, S->dialName, NAME_LEN);
   if (mode == KB_ROSTER && nm.kbEdit >= 0 && nm.kbEdit < roster.count) cpyStr(kb.buf, roster.names[nm.kbEdit], PNAME_LEN);
