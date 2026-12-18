@@ -26,6 +26,7 @@ static struct {
   int kbEdit = -1;    // keyboard: name or playgroup being renamed (-1 = a new one)
   bool delConfirm;
   bool chain;         // new game: naming every seat in turn (Skip / Done), then setupFinish()
+  int chainGroup = -1;  // ...from this playgroup only (chosen in setup)
 } nm;
 
 // ---------------------------------------------------------------- roster changes
@@ -99,7 +100,11 @@ static void addNames() {
 static void buildRows() {
   nm.nRows = 0;
   if (!nm.manage) {                                     // naming a player in a game
-    if (nm.group >= 0) {
+    if (nm.chain && nm.chainGroup >= 0) {   // setup chose a playgroup: pick who sits here from it
+      addNames();
+      addRow(R_NEWNAME);
+      addRow(R_NONAME);
+    } else if (nm.group >= 0) {
       if (groupSize(nm.group)) addRow(R_SEAT);
       addNames();
       addRow(R_NEWNAME);
@@ -147,7 +152,7 @@ static void rowText(int i, char* out, int n) {
     case R_GROUP: snprintf(out, n, LV_SYMBOL_DIRECTORY " %s (%d)", roster.groupNames[r.v], groupSize(r.v)); break;
     case R_NAME: snprintf(out, n, "%s", roster.names[r.v]); break;
     case R_NONAME: snprintf(out, n, nm.chain ? "Skip" : "No name"); break;
-    case R_BACK: snprintf(out, n, nm.chain && nm.group < 0 ? "Done" : "Back"); break;
+    case R_BACK: snprintf(out, n, nm.chain && (nm.group < 0 || nm.chainGroup >= 0) ? "Done" : "Back"); break;
     case R_DONE: snprintf(out, n, "Done"); break;
     case R_SEAT: snprintf(out, n, "Seat group from P%d", nm.player + 1); break;
     case R_RENAME: snprintf(out, n, "Rename"); break;
@@ -175,7 +180,9 @@ static void showList(int focus = -1) {
   lv_color_t tc = C_ACCENT;
   if (!nm.manage) {
     tc = pcol(nm.player);
-    if (nm.group >= 0) snprintf(t, sizeof t, "P%d  " LV_SYMBOL_DIRECTORY " %s", nm.player + 1, roster.groupNames[nm.group]);
+    if (nm.chain && nm.chainGroup >= 0)
+      snprintf(t, sizeof t, "WHO'S PLAYER %d?  (%d/%d)", nm.player + 1, nm.player + 1, G->s.nPlayers);
+    else if (nm.group >= 0) snprintf(t, sizeof t, "P%d  " LV_SYMBOL_DIRECTORY " %s", nm.player + 1, roster.groupNames[nm.group]);
     else if (nm.chain) snprintf(t, sizeof t, "WHO'S PLAYER %d?  (%d/%d)", nm.player + 1, nm.player + 1, G->s.nPlayers);
     else snprintf(t, sizeof t, "NAME FOR PLAYER %d", nm.player + 1);
   } else if (nm.edit >= 0) snprintf(t, sizeof t, "%s", roster.names[nm.edit]);
@@ -193,7 +200,7 @@ static void showList(int focus = -1) {
 
 static void showSeatNames(uint8_t player) {
   nm.manage = false;
-  nm.group = -1;
+  nm.group = nm.chain ? nm.chainGroup : -1;
   nm.edit = -1;
   nm.pick = false;
   nm.player = player;
@@ -202,11 +209,13 @@ static void showSeatNames(uint8_t player) {
 
 void showNames(uint8_t player) {
   nm.chain = false;
+  nm.chainGroup = -1;
   showSeatNames(player);
 }
 
-void showNamesForSetup() {
+void showNamesForSetup(int group) {
   nm.chain = true;
+  nm.chainGroup = group >= 0 && group < roster.groupCount ? group : -1;
   showSeatNames(0);
 }
 
@@ -252,6 +261,7 @@ static void seatGroup() {
 
 // Up one level, with the row we came from highlighted.
 static void namesBack() {
+  if (nm.chain && nm.chainGroup >= 0 && nm.edit < 0) { nm.chain = false; setupFinish(); return; }   // Done
   if (nm.edit >= 0) { int e = nm.edit; nm.edit = -1; buildRows(); showList(rowOf(R_NAME, e)); return; }
   if (nm.pick) { nm.pick = false; buildRows(); showList(rowOf(R_MEMBERS)); return; }
   if (nm.group >= 0) { int g = nm.group; nm.group = -1; buildRows(); showList(rowOf(R_GROUP, g)); return; }

@@ -152,7 +152,7 @@ void historyGesture(const GestEvt& e, uint32_t now);
 // ---------------------------------------------------------------- names, keyboard, seats (ui_names.cpp)
 enum KbMode : uint8_t { KB_PLAYER, KB_DIAL, KB_HOSTPIN, KB_JOINPIN, KB_ROSTER, KB_GROUP };
 void showNames(uint8_t player);
-void showNamesForSetup();        // name every seat in turn (setup: "Choose names..."), then setupFinish()
+void showNamesForSetup(int group = -1);   // name every seat in turn (from a playgroup, if given), then setupFinish()
 void showRosterManager();
 void showKeys(uint8_t mode, bool fromSettings = false);
 void showJoinPin(const uint8_t* mac, const char* tableName);

@@ -73,11 +73,7 @@ static void whoItem(int i, char* out, int n) {
 // Names for the new game's seats (the game keeps the last game's names unless told otherwise).
 static void whoApply() {
   if (su.who == WHO_SAME) return;
-  for (int i = 0; i < MAXP; i++) G->setName(i, "");
-  if (su.who < WHO_GROUP) return;
-  int g = su.who - WHO_GROUP, p = 0;
-  for (int i = 0; i < roster.count && p < su.players; i++)
-    if ((roster.groups[i] >> g) & 1) G->setName(p++, roster.names[i]);
+  for (int i = 0; i < MAXP; i++) G->setName(i, "");   // a playgroup's names are picked seat by seat after Start
 }
 
 // ---- turns page: two check boxes and a Start button
@@ -215,6 +211,7 @@ static void setupConfirm() {
   S->lastPreset = su.preset; S->lastPlayers = su.players; S->lastStart = su.start;
   g_settingsDirty = true;
   if (su.who == WHO_PICK) showNamesForSetup();      // name each seat in turn, then setupFinish()
+  else if (su.who >= WHO_GROUP) showNamesForSetup(su.who - WHO_GROUP);
   else setupFinish();
 }
 
