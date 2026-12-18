@@ -1007,7 +1007,8 @@ static void openRing(uint32_t now) {
   lv_obj_set_style_radius(rg.ov, LV_RADIUS_CIRCLE, 0);
   lv_obj_set_style_border_width(rg.ov, 6, 0);
   lv_obj_set_style_border_color(rg.ov, pcol(sel), 0);
-  rg.rot = (S->faceText && G->s.nPlayers > 1) ? ((int)lroundf(seatAngle(sel, G->s.nPlayers) - 90.0f) % 360 + 360) % 360 : 0;
+  // Arena: face the player's seat. Single-player view is upright, so the ring is too.
+  rg.rot = (S->faceText && G->s.nPlayers > 1 && gs.view == View::Arena) ? ((int)lroundf(seatAngle(sel, G->s.nPlayers) - 90.0f) % 360 + 360) % 360 : 0;
   static lv_color_t* ctrBuf = nullptr;
   static lv_color_t* lblBuf = nullptr;
   if (!ctrBuf) ctrBuf = (lv_color_t*)heap_caps_malloc(LV_CANVAS_BUF_SIZE_TRUE_COLOR(RG_CW, RG_CH), MALLOC_CAP_SPIRAM);
