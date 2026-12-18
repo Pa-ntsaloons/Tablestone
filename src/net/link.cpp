@@ -9,7 +9,7 @@
 #include "app/storage.h"
 
 static constexpr uint8_t CHANNEL = 6;
-static constexpr uint8_t MAGIC = 0xD1, VER = 4;
+static constexpr uint8_t MAGIC = 0xD1, VER = 5;
 static constexpr int MAXPEERS = 8;
 enum : uint8_t { T_SNAP = 1, T_OP = 2, T_HELLO = 3, T_NAMES = 4, T_NAMEOP = 5, T_BEACON = 6, T_JOIN = 7, T_ACK = 8,
                  T_DIALS = 9 };
@@ -28,6 +28,7 @@ struct Snap {
   uint8_t turn, first;          // shared turn: every dial points at the same player
   uint16_t turnNum, turnSecs;
   uint8_t timerCfg;
+  uint8_t rollId, rollWinner;   // a new rollId = every dial spins the arrow onto rollWinner
 };
 struct Names { Hdr h; uint16_t gameId; char name[MAXP][NAME_LEN]; };
 struct NameOp { Hdr h; uint8_t player; uint16_t opId; char name[NAME_LEN]; };
@@ -58,6 +59,8 @@ static uint16_t s_seq = 0, s_opId = 0;
 // host state
 static Peer s_peers[MAXPEERS];
 static bool s_snapPending = false, s_namesPending = false, s_dialsPending = false;
+static uint8_t s_rollId = 0, s_rollWinner = 0;   // host: last roll announced; joiner: last roll seen
+static bool s_rollKnown = false;                 // joiner: has a snapshot told us the current rollId yet?
 // Broadcasts get no radio retries, so each change is sent again shortly after (a lost frame costs ~100 ms, not a
 // whole heartbeat). The last repeat also lands after a joiner's own-change quiet window (JOIN_QUIET_MS).
 static uint8_t s_snapRepeats = 0;
@@ -164,6 +167,7 @@ static void sendSnap(uint32_t now) {
   memcpy(s.owner, s_owner, sizeof s.owner);
   s.turn = G->s.turn; s.first = G->s.first; s.turnNum = G->s.turnNum; s.timerCfg = G->s.timerCfg;
   s.turnSecs = (uint16_t)(G->turnSecs() > 65535 ? 65535 : G->turnSecs());
+  s.rollId = s_rollId; s.rollWinner = s_rollWinner;
   esp_now_send(BCAST, (const uint8_t*)&s, sizeof s);
   s_lastSnapTx = now;
   s_snapPending = false;
@@ -290,6 +294,10 @@ static uint8_t hostHandle(const Rx& r, uint32_t now) {
     if (o->delta == 1) G->startTurns(o->player, now);
     else if (o->delta == 2) { if (G->s.turn == o->player) G->passTurn(now); }   // ignore stale double passes
     else if (o->delta == 3) G->stopTurns(now);
+    else if (o->delta == 5) {   // a joined dial rolled for first player: announce it so every dial spins
+      if (o->player < G->s.nPlayers) { s_rollId++; s_rollWinner = o->player; s_snapPending = true; return LINK_ROLL; }
+      return 0;
+    }
     else if (o->delta >= 16) G->setTurnAbs(o->player, (uint16_t)(o->delta - 16), G->s.first, now);   // undo on a joiner
   }
   else if (o->player < G->s.nPlayers) G->adjust(o->player, o->field, o->delta, now);
@@ -379,6 +387,7 @@ static uint8_t joinHandle(const Rx& r, uint32_t now) {
         memcpy(js.pin, s_joinPin, PIN_LEN);
         storage_save_join(js);
       }
+      if (s_jstate != JS_JOINED) s_rollKnown = false;   // don't replay a roll that happened before we joined
       s_jstate = JS_JOINED;
       s_lastHello = 0;
     } else if (res == ACK_BADPIN) {
@@ -412,13 +421,19 @@ static uint8_t joinHandle(const Rx& r, uint32_t now) {
   s_lastSnapRx = now;
   const Snap* s = (const Snap*)r.data;
   if (s->nPlayers < 1 || s->nPlayers > MAXP || s->preset >= PS_COUNT) return 0;
+  uint8_t rollEv = 0;   // checked before the quiet window: a roll we asked for must never be skipped
+  if (!s_rollKnown) { s_rollKnown = true; s_rollId = s->rollId; }
+  else if (s->rollId != s_rollId) {
+    s_rollId = s->rollId;
+    if (s->rollWinner < s->nPlayers) { s_rollWinner = s->rollWinner; rollEv = LINK_ROLL; }
+  }
   bool structural = s->gameId != G->s.gameId || s->nPlayers != G->s.nPlayers || s->preset != G->s.preset ||
                     G->s.magic != Game::MAGIC;
   if (structural) {
     G->newGame(s->preset, s->nPlayers, s->start);
     G->s.gameId = s->gameId;
   } else if (now - s_lastLocalOp < JOIN_QUIET_MS) {
-    return 0;   // our own change is still in flight; the next snapshot will include it
+    return rollEv;   // our own change is still in flight; the next snapshot will include it
   }
   bool ownersChanged = memcmp(s_owner, s->owner, sizeof s_owner) != 0;
   memcpy(s_owner, s->owner, sizeof s_owner);
@@ -441,7 +456,7 @@ static uint8_t joinHandle(const Rx& r, uint32_t now) {
     }
   }
   if (changed) G->dirty = true;
-  return (changed ? LINK_CHANGED : 0) | (structural ? LINK_STRUCTURAL : 0);
+  return (changed ? LINK_CHANGED : 0) | (structural ? LINK_STRUCTURAL : 0) | rollEv;
 }
 
 static void sendOp(uint8_t player, uint8_t field, int16_t delta) {
@@ -538,3 +553,11 @@ void link_status(char* out, int n) {
   else if (s_jstate == JS_JOINED) snprintf(out, n, "%s", link_connected() ? s_hostName : "Host lost");
   else snprintf(out, n, "Not joined");
 }
+
+bool link_roll(uint8_t winner) {
+  if (s_mode == LINK_HOST) { s_rollId++; s_rollWinner = winner; s_snapPending = true; return true; }
+  if (s_mode == LINK_JOIN && link_connected()) { s_lastLocalOp = 0; sendOp(winner, F_TURN, 5); return false; }
+  return true;   // single dial (or not connected): just spin here
+}
+
+uint8_t link_roll_winner() { return s_rollWinner; }

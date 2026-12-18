@@ -5,7 +5,7 @@
 #include "app/game.h"
 
 enum LinkMode : uint8_t { LINK_OFF = 0, LINK_HOST = 1, LINK_JOIN = 2 };
-enum LinkEvents : uint8_t { LINK_CHANGED = 1, LINK_STRUCTURAL = 2 };
+enum LinkEvents : uint8_t { LINK_CHANGED = 1, LINK_STRUCTURAL = 2, LINK_ROLL = 4 };   // ROLL: spin to link_roll_winner()
 enum JoinState : uint8_t { JS_IDLE, JS_SCANNING, JS_JOINING, JS_JOINED, JS_REJECTED };
 constexpr int PIN_LEN = 8;     // incl. terminator; PINs are 4 digits
 
@@ -44,3 +44,8 @@ void link_status(char* out, int n);
 // Which dial controls player i: 0 = nobody, 1 = host, 2.. = joined dials. Name of that dial or nullptr.
 uint8_t link_owner(uint8_t player);
 const char* link_owner_name(uint8_t player);
+
+// Roll for first player on every dial at once. The host announces it; a joined dial asks the host and spins when
+// the announcement comes back. Returns true if this dial should spin now (host / single dial).
+bool link_roll(uint8_t winner);
+uint8_t link_roll_winner();

@@ -579,22 +579,24 @@ static void hubTurn() {
 }
 
 static void refreshGame(uint32_t now);
-static void rollDone(lv_anim_t*) {
+// The roll lands: the host (or a lone dial) starts the turns; joined dials show it now and the host's
+// snapshot confirms it a moment later.
+static void rollSettle(uint32_t now) {
   roll.on = false;
-  uint32_t now = millis();
   G->startTurns(roll.winner, now);
-  link_local_turn(roll.winner, 1, now);
+  if (link_mode() != LINK_JOIN) link_local_turn(roll.winner, 1, now);
+}
+static void rollDone(lv_anim_t*) {
+  uint32_t now = millis();
+  rollSettle(now);
   haptic(Buzz::Long);
   if (cur == Scr::Game) refreshGame(now);
 }
 
-// Roll for who goes first: the arrow spins a few times and slows onto a random player still in.
-static void startRoll() {
-  if (!gs.ptr || G->s.nPlayers < 2) return;
-  uint8_t alive[MAXP]; int na = 0;
-  for (int i = 0; i < G->s.nPlayers; i++) if (!G->isOut(i)) alive[na++] = i;
-  if (!na) return;
-  roll.winner = alive[esp_random() % na];
+// The arrow spins a few times and slows onto the winner (on every dial at the table at once).
+static void spinTo(uint8_t winner) {
+  if (!gs.ptr || winner >= G->s.nPlayers) return;
+  roll.winner = winner;
   roll.on = true;
   roll.lastTickSeat = 0xFF;
   int a = (int)lroundf(seatAngle(roll.winner, G->s.nPlayers) - 90.0f);
@@ -610,6 +612,17 @@ static void startRoll() {
   lv_anim_set_ready_cb(&an, rollDone);
   lv_anim_del(gs.ptr, hubAnimCb);
   lv_anim_start(&an);
+}
+
+// Roll for who goes first: pick a random player still in. A joined dial asks the host, which announces the
+// roll to every dial (this one included), so they all spin together.
+static void startRoll() {
+  if (!gs.ptr || G->s.nPlayers < 2 || roll.on) return;
+  uint8_t alive[MAXP]; int na = 0;
+  for (int i = 0; i < G->s.nPlayers; i++) if (!G->isOut(i)) alive[na++] = i;
+  if (!na) return;
+  uint8_t w = alive[esp_random() % na];
+  if (link_roll(w)) spinTo(w);
 }
 
 // Pass the turn to the next player still in (any dial may do it; the host keeps everyone in step).
@@ -1394,9 +1407,7 @@ static void refreshGame(uint32_t now) {
 static void showGame() {
   if (roll.on) {   // screen rebuilt mid-spin: settle the roll now
     lv_anim_del(gs.ptr, hubAnimCb);
-    roll.on = false;
-    G->startTurns(roll.winner, millis());
-    link_local_turn(roll.winner, 1, millis());
+    rollSettle(millis());
   }
   cur = Scr::Game;
   if (G->s.sel >= G->s.nPlayers) G->s.sel = 0;
@@ -2718,7 +2729,12 @@ void ui_sync(uint8_t ev, uint32_t now) {
   if (ev & LINK_STRUCTURAL) {
     if (cur == Scr::Joining) { haptic(Buzz::Long); showSeats(true); }
     else if (cur == Scr::Game || cur == Scr::Setup) showGame();
+    if ((ev & LINK_ROLL) && cur == Scr::Game && gs.view == View::Arena) spinTo(link_roll_winner());
     return;
+  }
+  if (ev & LINK_ROLL) {   // someone rolled for first player: spin here too (or just take the result elsewhere)
+    if (cur == Scr::Game && gs.view == View::Arena && !rg.ov && !dm.ov && !roll.on) spinTo(link_roll_winner());
+    else if (!roll.on && link_mode() == LINK_HOST) { roll.winner = link_roll_winner(); rollSettle(now); }
   }
   if ((ev & LINK_CHANGED) && cur == Scr::Game) refreshGame(now);
 }
