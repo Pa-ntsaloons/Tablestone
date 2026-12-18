@@ -25,6 +25,7 @@ static struct {
   bool pick;          // manage: ticking which names are in the open playgroup
   int kbEdit = -1;    // keyboard: name or playgroup being renamed (-1 = a new one)
   bool delConfirm;
+  bool chain;         // new game: naming every seat in turn (Skip / Done), then setupFinish()
 } nm;
 
 // ---------------------------------------------------------------- roster changes
@@ -83,8 +84,16 @@ static void addRow(uint8_t k, uint8_t v = 0) {
   if (nm.nRows < MAX_ROWS) nm.rows[nm.nRows++] = {k, v};
 }
 
+// Naming seats in turn: a name already given to an earlier seat isn't offered again.
+static bool takenEarlier(int i) {
+  if (!nm.chain) return false;
+  for (int p = 0; p < nm.player; p++) if (!strcmp(G->s.p[p].name, roster.names[i])) return true;
+  return false;
+}
+
 static void addNames() {
-  for (int i = 0; i < roster.count; i++) if (nm.group < 0 || inGroup(i, nm.group)) addRow(R_NAME, i);
+  for (int i = 0; i < roster.count; i++)
+    if ((nm.group < 0 || inGroup(i, nm.group)) && !takenEarlier(i)) addRow(R_NAME, i);
 }
 
 static void buildRows() {
@@ -137,8 +146,8 @@ static void rowText(int i, char* out, int n) {
     case R_NEWGROUP: snprintf(out, n, "+ New playgroup"); break;
     case R_GROUP: snprintf(out, n, LV_SYMBOL_DIRECTORY " %s (%d)", roster.groupNames[r.v], groupSize(r.v)); break;
     case R_NAME: snprintf(out, n, "%s", roster.names[r.v]); break;
-    case R_NONAME: snprintf(out, n, "No name"); break;
-    case R_BACK: snprintf(out, n, "Back"); break;
+    case R_NONAME: snprintf(out, n, nm.chain ? "Skip" : "No name"); break;
+    case R_BACK: snprintf(out, n, nm.chain && nm.group < 0 ? "Done" : "Back"); break;
     case R_DONE: snprintf(out, n, "Done"); break;
     case R_SEAT: snprintf(out, n, "Seat group from P%d", nm.player + 1); break;
     case R_RENAME: snprintf(out, n, "Rename"); break;
@@ -161,11 +170,13 @@ static void showList(int focus = -1) {
   nm.delConfirm = false;
   buildRows();
   newRoot();
+  if (!nm.manage) faceSeat(nm.player);
   char t[48];
   lv_color_t tc = C_ACCENT;
   if (!nm.manage) {
     tc = pcol(nm.player);
     if (nm.group >= 0) snprintf(t, sizeof t, "P%d  " LV_SYMBOL_DIRECTORY " %s", nm.player + 1, roster.groupNames[nm.group]);
+    else if (nm.chain) snprintf(t, sizeof t, "WHO'S PLAYER %d?  (%d/%d)", nm.player + 1, nm.player + 1, G->s.nPlayers);
     else snprintf(t, sizeof t, "NAME FOR PLAYER %d", nm.player + 1);
   } else if (nm.edit >= 0) snprintf(t, sizeof t, "%s", roster.names[nm.edit]);
   else if (nm.pick) snprintf(t, sizeof t, "IN %s", roster.groupNames[nm.group]);
@@ -180,13 +191,30 @@ static void showList(int focus = -1) {
   wheelDraw(nm.wheel);
 }
 
-void showNames(uint8_t player) {
+static void showSeatNames(uint8_t player) {
   nm.manage = false;
   nm.group = -1;
   nm.edit = -1;
   nm.pick = false;
   nm.player = player;
   showList();
+}
+
+void showNames(uint8_t player) {
+  nm.chain = false;
+  showSeatNames(player);
+}
+
+void showNamesForSetup() {
+  nm.chain = true;
+  showSeatNames(0);
+}
+
+// Naming seats in turn: on to the next seat, or into the game after the last.
+static void chainNext() {
+  if (nm.player + 1 < G->s.nPlayers) { showSeatNames(nm.player + 1); return; }
+  nm.chain = false;
+  setupFinish();
 }
 
 void showRosterManager() {
@@ -203,7 +231,7 @@ static void assignName(const char* s) {
   if (s[0]) rosterFront(s, groupBit());
   link_local_name(nm.player);
   haptic(Buzz::Long);
-  showGame();
+  if (nm.chain) chainNext(); else showGame();
 }
 
 // Name players in turn, starting at the one being named, with the playgroup's names (only players this dial controls).
@@ -219,7 +247,7 @@ static void seatGroup() {
     done++;
   }
   haptic(Buzz::Long);
-  showGame();
+  if (nm.chain) { nm.chain = false; setupFinish(); } else showGame();
 }
 
 // Up one level, with the row we came from highlighted.
@@ -228,6 +256,7 @@ static void namesBack() {
   if (nm.pick) { nm.pick = false; buildRows(); showList(rowOf(R_MEMBERS)); return; }
   if (nm.group >= 0) { int g = nm.group; nm.group = -1; buildRows(); showList(rowOf(R_GROUP, g)); return; }
   if (nm.manage) { nm.manage = false; showMenu(true); }
+  else if (nm.chain) { nm.chain = false; setupFinish(); }   // Done: the rest stay "Player N"
   else showGame();
 }
 
@@ -358,6 +387,7 @@ void showKeys(uint8_t mode, bool fromSettings) {
   kb.keys = kbPin() ? DIGITS : LETTERS;
   kb.n = kbPin() ? (int)(sizeof DIGITS / sizeof DIGITS[0]) : (int)(sizeof LETTERS / sizeof LETTERS[0]);
   newRoot();
+  if (mode == KB_PLAYER) faceSeat(nm.player);
   kb.buf[0] = 0;
   if (mode == KB_DIAL) cpyStr(kb.buf, S->dialName, NAME_LEN);
   if (mode == KB_ROSTER && nm.kbEdit >= 0 && nm.kbEdit < roster.count) cpyStr(kb.buf, roster.names[nm.kbEdit], PNAME_LEN);

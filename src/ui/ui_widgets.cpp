@@ -1,5 +1,6 @@
 // Small building blocks shared by every screen: labels, round buttons, overlays, the wheel list.
 #include "ui_internal.h"
+#include "hw/display.h"
 #include "esp_heap_caps.h"
 #include "hw/power.h"
 
@@ -78,10 +79,18 @@ lv_color_t* psramCanvas(int w, int h, int count) {
 }
 
 void newRoot() {
+  display_set_rotation(0);   // screens are upright unless they ask to face a player (faceSeat)
   if (root) lv_obj_del(root);
   root = box(lv_scr_act());
   lv_obj_set_size(root, LCD_W, LCD_H);
   lv_obj_center(root);
+}
+
+// Turn the whole screen to the quarter nearest a player's seat (arena view, face-text on), as the ring does.
+void faceSeat(int player) {
+  if (!S->faceText || G->s.nPlayers < 2 || gv.view != View::Arena || player < 0) return;
+  int q = ((seatFacing(player) + 45) / 90) % 4;   // quarter turns clockwise
+  display_set_rotation((4 - q) % 4);              // LVGL's quarters turn the other way
 }
 
 const lv_font_t* numFont(int v, bool big) {
@@ -176,6 +185,13 @@ void wheelDraw(Wheel& w) {
     int i = w.idx + k - 2;
     if (i >= 0 && i < w.count) w.item(i, buf, sizeof buf);
     else buf[0] = 0;
+    // Too wide for its row (long names, "Supreme Rulers (4)"): one size smaller rather than cut off.
+    static const lv_font_t* fs[WSLOTS] = {&lv_font_montserrat_14, &lv_font_montserrat_20, &lv_font_montserrat_28,
+                                          &lv_font_montserrat_20, &lv_font_montserrat_14};
+    const lv_font_t* f = fs[k];
+    if (f != &lv_font_montserrat_14 && textW(buf, f) > lv_obj_get_style_width(w.lbl[k], LV_PART_MAIN) - 4)
+      f = f == &lv_font_montserrat_28 ? &lv_font_montserrat_20 : &lv_font_montserrat_14;
+    setFont(w.lbl[k], f);
     setText(w.lbl[k], buf);
     if (w.ico[k]) {
       uint32_t tint = 0xFFFFFF;

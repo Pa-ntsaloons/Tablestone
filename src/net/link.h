@@ -49,3 +49,7 @@ const char* link_owner_name(uint8_t player);
 // the announcement comes back. Returns true if this dial should spin now (host / single dial).
 bool link_roll(uint8_t winner);
 uint8_t link_roll_winner();
+
+// A dial that was at the table has left: bye = it said so (Leave / stopped hosting), else it went quiet
+// (switched off or out of range). Call until false.
+bool link_take_left(char* name, int n, bool* bye);

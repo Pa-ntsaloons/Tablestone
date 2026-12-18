@@ -143,8 +143,22 @@ bool display_init() {
   s_dispDrv.flush_cb = flushCb;
   s_dispDrv.rounder_cb = rounderCb;
   s_dispDrv.draw_buf = &s_drawBuf;
+  s_dispDrv.sw_rotate = 1;
   lv_disp_drv_register(&s_dispDrv);
   return true;
+}
+
+void display_set_rotation(uint8_t q) {
+  q &= 3;
+  lv_disp_t* d = lv_disp_get_default();
+  if (lv_disp_get_rotation(d) != (lv_disp_rot_t)q) lv_disp_set_rotation(d, (lv_disp_rot_t)q);
+}
+
+// The same mapping LVGL applies to its own input devices (lv_indev.c).
+void display_touch_map(int16_t& x, int16_t& y) {
+  lv_disp_rot_t r = lv_disp_get_rotation(lv_disp_get_default());
+  if (r == LV_DISP_ROT_180 || r == LV_DISP_ROT_270) { x = LCD_W - x - 1; y = LCD_H - y - 1; }
+  if (r == LV_DISP_ROT_90 || r == LV_DISP_ROT_270) { int16_t t = y; y = x; x = LCD_H - t - 1; }
 }
 
 void display_capture(uint16_t* fb) {

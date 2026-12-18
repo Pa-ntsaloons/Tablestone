@@ -151,6 +151,7 @@ void loop() {
     lastTouch = now;
     int16_t x = 0, y = 0;
     bool down = touch_read(x, y);
+    if (down) display_touch_map(x, y);
     gestures.setDragMode(ui_wants_drag());
     GestEvt e = gestures.update(down, x, y, now);
     if (e.g != Gest::None) {

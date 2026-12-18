@@ -49,6 +49,7 @@ lv_obj_t* roundBtn(lv_obj_t* par, int x, int y, int size, lv_color_t bg, const c
 lv_obj_t* overlay(int border, lv_color_t borderColor);   // full-screen black circle over the current screen
 lv_color_t* psramCanvas(int w, int h, int count = 1);  // canvas pixels in PSRAM
 void newRoot();
+void faceSeat(int player);   // after newRoot: turn this screen toward a player
 const lv_font_t* numFont(int v, bool big);
 void battText(char* out, int n);               // battery symbol + percent (charging symbol on USB)
 void cpyStr(char* d, const char* s, int n);
@@ -135,6 +136,7 @@ bool damageTick(uint32_t now);                 // true if it closed itself
 // ---------------------------------------------------------------- setup (ui_setup.cpp)
 void setupInit();
 void showSetup(int page);
+void setupFinish();             // a new game is ready: host picks its seats, else the game
 void setupKnob(int d, uint32_t now);
 void setupGesture(const GestEvt& e, uint32_t now);
 
@@ -150,6 +152,7 @@ void historyGesture(const GestEvt& e, uint32_t now);
 // ---------------------------------------------------------------- names, keyboard, seats (ui_names.cpp)
 enum KbMode : uint8_t { KB_PLAYER, KB_DIAL, KB_HOSTPIN, KB_JOINPIN, KB_ROSTER, KB_GROUP };
 void showNames(uint8_t player);
+void showNamesForSetup();        // name every seat in turn (setup: "Choose names..."), then setupFinish()
 void showRosterManager();
 void showKeys(uint8_t mode, bool fromSettings = false);
 void showJoinPin(const uint8_t* mac, const char* tableName);

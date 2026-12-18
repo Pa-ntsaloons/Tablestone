@@ -73,6 +73,47 @@ static void battCheck(uint32_t now) {
   battWarnShow(p, hit == 1, now);
 }
 
+// ---------------------------------------------------------------- "a dial left" heads-up
+// A small pill near the bottom edge for a few seconds. It doesn't take taps: play carries on underneath.
+static lv_obj_t* toast = nullptr;
+static uint32_t toastMs = 0;
+constexpr uint32_t TOAST_MS = 4000;
+
+static void toastClose() { if (toast) { lv_obj_del(toast); toast = nullptr; } }
+
+static void toastShow(const char* text, uint32_t now) {
+  toastClose();
+  toast = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(toast);
+  lv_obj_clear_flag(toast, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_size(toast, LV_SIZE_CONTENT, 36);
+  lv_obj_align(toast, LV_ALIGN_CENTER, 0, 122);
+  lv_obj_set_style_pad_hor(toast, 16, 0);
+  lv_obj_set_style_radius(toast, 18, 0);
+  lv_obj_set_style_bg_opa(toast, LV_OPA_90, 0);
+  lv_obj_set_style_bg_color(toast, lv_color_hex(0x1C1C1C), 0);
+  lv_obj_set_style_border_width(toast, 2, 0);
+  lv_obj_set_style_border_color(toast, lv_color_hex(0xE0A030), 0);
+  lv_obj_t* l = lv_label_create(toast);
+  lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
+  lv_obj_set_style_text_color(l, C_TXT, 0);
+  lv_label_set_text(l, text);
+  lv_obj_center(l);
+  toastMs = now;
+  haptic(Buzz::Press);
+  wake(now);
+}
+
+static void leftCheck(uint32_t now) {
+  if (toast && now - toastMs < TOAST_MS) return;   // one at a time
+  toastClose();
+  char name[NAME_LEN], t[48];
+  bool bye;
+  if (!link_take_left(name, sizeof name, &bye)) return;
+  snprintf(t, sizeof t, bye ? "%s left the table" : "%s disconnected", name);
+  toastShow(t, now);
+}
+
 // ---------------------------------------------------------------- public entry points
 void ui_init(Game* g, Settings* s, bool haveGame) {
   G = g; S = s;
@@ -138,6 +179,7 @@ void ui_tick(uint32_t now) {
   static uint32_t lastBatt = 0, lastSec = 0;
   if (now - lastBatt > BATT_CHECK_MS) { lastBatt = now; battCheck(now); }
   if (battWarn && now - battWarnMs > BATT_WARN_MS) battWarnClose();
+  leftCheck(now);
   if (now - lastSec >= 1000) {   // game clock
     lastSec = now;
     if (G->s.magic == Game::MAGIC) {

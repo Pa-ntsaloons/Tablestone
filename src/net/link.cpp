@@ -12,7 +12,7 @@ static constexpr uint8_t CHANNEL = 6;
 static constexpr uint8_t MAGIC = 0xD1, VER = 6;
 static constexpr int MAXPEERS = 8;
 enum : uint8_t { T_SNAP = 1, T_OP = 2, T_HELLO = 3, T_NAMES = 4, T_NAMEOP = 5, T_BEACON = 6, T_JOIN = 7, T_ACK = 8,
-                 T_DIALS = 9 };
+                 T_DIALS = 9, T_BYE = 10 };
 enum : uint8_t { ACK_BADPIN = 0, ACK_OK = 1, ACK_REJOIN = 2 };
 
 #pragma pack(push, 1)
@@ -43,7 +43,11 @@ static_assert(sizeof(Snap) <= ESP_NOW_MAX_DATA_LEN, "snapshot too big for one ES
 static_assert(sizeof(Dials) <= ESP_NOW_MAX_DATA_LEN, "dials too big");
 
 struct Rx { uint8_t mac[6]; uint8_t len; uint8_t data[ESP_NOW_MAX_DATA_LEN]; };
-struct Peer { uint8_t mac[6]; uint32_t lastSeen; uint16_t lastOp; uint8_t mask; bool used; char name[NAME_LEN]; };
+struct Peer {
+  uint8_t mac[6]; uint32_t lastSeen; uint16_t lastOp; uint8_t mask; bool used;
+  bool active;   // heard within PEER_GONE_MS; going false means it left
+  char name[NAME_LEN];
+};
 
 static Game* G;
 static uint8_t s_mode = LINK_OFF, s_seat = 0;
@@ -75,6 +79,21 @@ static uint8_t s_host[6];
 static char s_joinPin[PIN_LEN];
 static char s_hostName[NAME_LEN];
 static uint32_t s_lastSnapRx = 0, s_lastLocalOp = 0, s_lastHello = 0, s_lastJoinTx = 0;
+static bool s_wasConnected = false;
+
+// Dials that left the table, for a heads-up on this one (see link_take_left).
+static constexpr uint32_t PEER_GONE_MS = 6000;   // a joined dial says hello every 2 s
+static struct { char name[NAME_LEN]; bool bye; } s_left[4];
+static int s_leftN = 0;
+
+static void noteLeft(const char* name, bool bye) {
+  if (!name[0] || !strcmp(name, s_name)) return;
+  for (int i = 0; i < s_leftN; i++) if (!strcmp(s_left[i].name, name)) return;
+  if (s_leftN == 4) { memmove(s_left, s_left + 1, sizeof s_left[0] * 3); s_leftN = 3; }
+  strncpy(s_left[s_leftN].name, name, NAME_LEN - 1);
+  s_left[s_leftN].name[NAME_LEN - 1] = 0;
+  s_left[s_leftN++].bye = bye;
+}
 static TableInfo s_tables[6];
 
 static void onRecv(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
@@ -112,11 +131,24 @@ void link_set_identity(const char* dialName, const char* hostPin) {
   s_dialsPending = true;
 }
 
+static void sendBye() {
+  if (!s_running) return;
+  Hdr b;
+  hdr(b, T_BYE);
+  if (s_mode == LINK_HOST) esp_now_send(BCAST, (const uint8_t*)&b, sizeof b);
+  else if (s_jstate == JS_JOINED) esp_now_send(s_host, (const uint8_t*)&b, sizeof b);
+  else return;
+  delay(15);   // let it go out before the radio stops
+}
+
 void link_begin(Game* g, uint8_t mode, uint8_t seat) {
   G = g;
   s_seat = seat;
   if (!s_q) s_q = xQueueCreate(16, sizeof(Rx));
+  sendBye();
   stop();
+  s_leftN = 0;
+  s_wasConnected = false;
   s_mode = mode;
   memset(s_peers, 0, sizeof s_peers);
   memset(s_owner, 0, sizeof s_owner);
@@ -199,7 +231,7 @@ static void sendDials(uint32_t now) {
   memset(&d, 0, sizeof d);
   hdr(d.h, T_DIALS);
   cpyName(d.name[0], s_name);
-  for (int k = 0; k < MAXPEERS; k++) if (s_peers[k].used) cpyName(d.name[1 + k], s_peers[k].name);
+  for (int k = 0; k < MAXPEERS; k++) if (s_peers[k].used && s_peers[k].active) cpyName(d.name[1 + k], s_peers[k].name);
   memcpy(s_dialNames, d.name, sizeof s_dialNames);
   esp_now_send(BCAST, (const uint8_t*)&d, sizeof d);
   s_lastDialsTx = now;
@@ -231,6 +263,7 @@ static Peer* admitPeer(const uint8_t* mac, uint32_t now) {
   memset(slot, 0, sizeof *slot);
   memcpy(slot->mac, mac, 6);
   slot->used = true;
+  slot->active = true;
   slot->lastSeen = now;
   return slot;
 }
@@ -240,8 +273,11 @@ static void computeOwners(uint32_t now) {
   uint8_t o[MAXP] = {0};
   for (int i = 0; i < MAXP; i++) if (s_seat & (1 << i)) o[i] = 1;
   for (int k = 0; k < MAXPEERS; k++) {
-    const Peer& p = s_peers[k];
-    if (!p.used || now - p.lastSeen > 6000) continue;
+    Peer& p = s_peers[k];
+    bool here = p.used && now - p.lastSeen <= PEER_GONE_MS;
+    if (p.active && !here) { noteLeft(p.name, false); s_dialsPending = true; }   // went quiet: out of range / off
+    p.active = here;
+    if (!here) continue;
     for (int i = 0; i < MAXP; i++) if ((p.mask & (1 << i)) && !o[i]) o[i] = 2 + k;
   }
   if (memcmp(o, s_owner, sizeof o)) { memcpy(s_owner, o, sizeof o); s_snapPending = true; }
@@ -255,6 +291,7 @@ static uint8_t hostHandle(const Rx& r, uint32_t now) {
     if (s_pin[0] && strcmp(pin, s_pin)) { sendAck(r.mac, ACK_BADPIN); return 0; }
     Peer* p = admitPeer(r.mac, now);
     p->lastSeen = now;
+    p->active = true;
     p->mask = h->mask;
     cpyName(p->name, j->name);
     sendAck(r.mac, ACK_OK);
@@ -262,11 +299,17 @@ static uint8_t hostHandle(const Rx& r, uint32_t now) {
     return LINK_CHANGED;
   }
   Peer* peer = findPeer(r.mac);
+  if (h->type == T_BYE) {   // a joined dial left on purpose
+    if (peer && peer->active) noteLeft(peer->name, true);
+    if (peer) { peer->used = peer->active = false; s_dialsPending = true; }
+    return LINK_CHANGED;
+  }
   if (!peer) {   // not admitted (or host restarted): ask it to join again with its PIN
     if (h->type == T_HELLO || h->type == T_OP || h->type == T_NAMEOP) sendAck(r.mac, ACK_REJOIN);
     return 0;
   }
   peer->lastSeen = now;
+  if (!peer->active) { peer->active = true; s_dialsPending = true; }   // back in range
   peer->mask = h->mask;
   if (h->type == T_HELLO && r.len >= (int)sizeof(Hello)) {
     const Hello* m = (const Hello*)r.data;
@@ -330,6 +373,7 @@ void link_join(const uint8_t* mac, const char* pin) {
 const char* link_join_pin() { return s_joinPin; }
 
 void link_forget() {
+  sendBye();
   storage_clear_join();
   if (s_mode == LINK_JOIN) s_jstate = JS_SCANNING;
 }
@@ -378,6 +422,12 @@ static uint8_t joinHandle(const Rx& r, uint32_t now) {
     return 0;
   }
   if (memcmp(s_host, r.mac, 6)) return 0;   // everything below must come from our table's host
+  if (h->type == T_BYE) {   // the host stopped hosting
+    if (s_jstate == JS_JOINED && s_wasConnected) noteLeft(s_hostName, true);
+    s_wasConnected = false;
+    s_lastSnapRx = 0;
+    return LINK_CHANGED;
+  }
   if (h->type == T_ACK && r.len >= (int)sizeof(Ack)) {
     uint8_t res = ((const Ack*)r.data)->result;
     if (res == ACK_OK) {
@@ -403,6 +453,13 @@ static uint8_t joinHandle(const Rx& r, uint32_t now) {
   if (h->type == T_DIALS && r.len >= (int)sizeof(Dials)) {
     const Dials* d = (const Dials*)r.data;
     bool changed = memcmp(s_dialNames, d->name, sizeof s_dialNames) != 0;
+    for (int k = 1; k <= MAXPEERS && changed; k++) {   // another joined dial dropped off the host's list
+      const char* old = s_dialNames[k];
+      if (!old[0]) continue;
+      bool still = false;
+      for (int j = 0; j <= MAXPEERS; j++) if (!strncmp(old, d->name[j], NAME_LEN - 1)) still = true;
+      if (!still) noteLeft(old, false);
+    }
     memcpy(s_dialNames, d->name, sizeof s_dialNames);
     for (auto& n : s_dialNames) n[NAME_LEN - 1] = 0;
     return changed ? LINK_CHANGED : 0;
@@ -523,7 +580,12 @@ uint8_t link_poll(uint32_t now) {
     if (s_snapPending && now - s_lastSnapTx >= 20) { sendSnap(now); s_snapRepeats = 2; }
     else if (s_snapRepeats && now - s_lastSnapTx >= SNAP_REPEAT_MS[s_snapRepeats - 1]) { sendSnap(now); s_snapRepeats--; }
     else if (now - s_lastSnapTx >= SNAP_HEARTBEAT_MS) sendSnap(now);
-  } else if (s_jstate == JS_JOINED && (s_lastHello == 0 || now - s_lastHello >= 2000)) {
+    return ev;
+  }
+  bool c = link_connected();   // our host went quiet (switched off, out of range)
+  if (s_wasConnected && !c && s_jstate == JS_JOINED) noteLeft(s_hostName, false);
+  s_wasConnected = c;
+  if (s_jstate == JS_JOINED && (s_lastHello == 0 || now - s_lastHello >= 2000)) {
     s_lastHello = now;
     Hello m;
     hdr(m.h, T_HELLO);
@@ -561,3 +623,12 @@ bool link_roll(uint8_t winner) {
 }
 
 uint8_t link_roll_winner() { return s_rollWinner; }
+
+bool link_take_left(char* name, int n, bool* bye) {
+  if (!s_leftN) return false;
+  snprintf(name, n, "%s", s_left[0].name);
+  if (bye) *bye = s_left[0].bye;
+  memmove(s_left, s_left + 1, sizeof s_left[0] * (s_leftN - 1));
+  s_leftN--;
+  return true;
+}
