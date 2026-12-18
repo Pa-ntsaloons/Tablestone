@@ -183,7 +183,9 @@ void homeGesture(const GestEvt& e, uint32_t now);
 void joinKnob(int d);
 void joinGesture(const GestEvt& e, uint32_t now);
 bool joinTick(uint32_t now);                   // true if it moved on to another screen
-// Joined dial while the host sets up a new game. thenSeats: just joined, so choose players when it starts.
-void showWaiting(bool thenSeats);
-bool waitingThenSeats();
+// Joined dial while the host sets up a new game (it decides which players each dial runs).
+void showWaiting();
+// Joined dial into the host's game: its players from the host (or as before); asks only if it has none there.
+bool joinedHasSeats();
+void joinedEnterGame(bool newGame);
 void waitGesture(const GestEvt& e, uint32_t now);

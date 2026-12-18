@@ -210,22 +210,28 @@ static void joinTap() {
 void joinKnob(int d) { if (tbl.n) wheelMove(tbl.w, d); }
 
 // ---------------------------------------------------------------- waiting for the host's new game
-static bool waitSeats = false;
-
-void showWaiting(bool thenSeats) {
+void showWaiting() {
   cur = Scr::Wait;
-  waitSeats = thenSeats;
   newRoot();
   char t[48];
   snprintf(t, sizeof t, "%s", link_host_name()[0] ? link_host_name() : "The host");
   label(root, &lv_font_montserrat_20, C_ACCENT, 0, -40, t);
   label(root, &lv_font_montserrat_20, C_TXT, 0, -10, "is setting up a new game");
-  label(root, &lv_font_montserrat_14, C_MUTED, 0, 30, thenSeats ? "you'll pick your players when it starts"
-                                                                 : "you'll name your players when it starts");
+  label(root, &lv_font_montserrat_14, C_MUTED, 0, 30, "you'll name your players when it starts");
   label(root, &lv_font_montserrat_14, C_FAINT, 0, 120, "hold for menu");
 }
 
-bool waitingThenSeats() { return waitSeats; }
+bool joinedHasSeats() {   // "All players" (0) counts: a shared dial
+  return !S->seatMask || (S->seatMask & ((1 << G->s.nPlayers) - 1));
+}
+
+// New game from the host: name this dial's players. Joining one already going: straight in. Only a dial with
+// no players in this game asks which it runs.
+void joinedEnterGame(bool newGame) {
+  if (!joinedHasSeats()) { haptic(Buzz::Long); showSeats(true); }
+  else if (newGame && S->seatMask) showNamesForJoin();
+  else showGame();
+}
 
 void waitGesture(const GestEvt& e, uint32_t now) {
   if (isBack(e)) { haptic(Buzz::Long); showMenu(); }
@@ -241,8 +247,8 @@ bool joinTick(uint32_t now) {
   static uint32_t lastScan = 0;
   if (link_connected() && G->s.magic == Game::MAGIC) {
     haptic(Buzz::Long);
-    if (link_host_busy()) showWaiting(true);   // the host is setting up: choose players once it starts
-    else showSeats(true);
+    if (link_host_busy()) showWaiting();   // the host is setting up: it decides who runs which players
+    else joinedEnterGame(false);
     return true;
   }
   if (now - lastScan > 500) { lastScan = now; joinRescan(); }

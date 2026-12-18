@@ -198,8 +198,8 @@ void ui_tick(uint32_t now) {
   if (link_mode() == LINK_JOIN) {
     // Still choosing players / names: the host holds the roll for first player until every dial is done.
     link_set_busy(cur == Scr::Wait || seatsBeforeGame() || (namingForJoin() && (cur == Scr::Names || cur == Scr::Keys)));
-    if (link_host_busy() && cur == Scr::Game && !ringOpen() && !damageOpen()) showWaiting(false);
-    else if (cur == Scr::Wait && !link_host_busy()) { if (waitingThenSeats()) showSeats(true); else showGame(); }
+    if (link_host_busy() && cur == Scr::Game && !ringOpen() && !damageOpen()) showWaiting();
+    else if (cur == Scr::Wait && !link_host_busy()) showGame();   // the host went back to the game
   }
   gameTick(now);
   if (!dimmed && S->dimMinutes && now - lastInputMs > S->dimMinutes * 60000UL) {

@@ -728,10 +728,10 @@ void gameTick(uint32_t now) {
 
 void gameSync(uint8_t ev, uint32_t now) {
   if (ev & LINK_STRUCTURAL) {
-    if (cur == Scr::Joining || (cur == Scr::Wait && waitingThenSeats())) { haptic(Buzz::Long); showSeats(true); }
+    if (cur == Scr::Joining) {}   // joinTick takes it from here
     else if (cur == Scr::Game || cur == Scr::Setup || cur == Scr::Wait) {
-      // The host started a new game: this dial names its own players (then the game).
-      if (link_mode() == LINK_JOIN && S->seatMask) showNamesForJoin(); else showGame();
+      // The host started a new game: this dial names the players the host gave it (then the game).
+      if (link_mode() == LINK_JOIN) joinedEnterGame(true); else showGame();
     }
     if ((ev & LINK_ROLL) && cur == Scr::Game && gv.view == View::Arena) spinTo(link_roll_winner());
     return;
