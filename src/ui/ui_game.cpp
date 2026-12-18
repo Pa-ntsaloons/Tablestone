@@ -449,6 +449,7 @@ static void refreshArena(uint32_t now) {
     lv_obj_set_style_border_color(gs.hub, pcol(fp), 0);
   // Bottom line, most important first.
   if (const char* lp = linkProblem()) snprintf(b, sizeof b, "%s", lp);
+  else if (pendingRoll && !link_table_ready()) snprintf(b, sizeof b, "WAITING...");   // other dials naming players
   else if (win != NOBODY) snprintf(b, sizeof b, "%s", link_mode() == LINK_JOIN ? "GAME OVER" : "TAP: PLAY AGAIN");
   else if (!power_external() && power_pct() <= 10) battText(b, sizeof b);
   else if (turnView && G->s.dayNight) snprintf(b, sizeof b, "R%u  %s", G->s.turnNum, dayNightText());
@@ -559,7 +560,8 @@ void showGame() {
   gv.field = F_LIFE;
   if (gv.view == View::Arena) buildArena(); else buildSolo();
   refreshGame(millis());
-  if (pendingRoll && gv.view == View::Arena) { pendingRoll = false; startRoll(); }   // new game: who goes first?
+  // New game: who goes first? Once every joined dial has named its players (see gameTick), or now.
+  if (pendingRoll && gv.view == View::Arena && link_table_ready()) { pendingRoll = false; startRoll(); }
 }
 
 void selectPlayer(int i) {
@@ -606,7 +608,8 @@ void gamePointer(const GestEvt& e, uint32_t now) {
 static void arenaTap(const GestEvt& e, uint32_t now) {
   int h = arenaHit(e.x, e.y);
   if (h < 0) {   // the hub
-    if (roll.on) haptic(Buzz::Edge);
+    if (pendingRoll) { pendingRoll = false; haptic(Buzz::Press); startRoll(); }   // don't wait for the other dials
+    else if (roll.on) haptic(Buzz::Edge);
     else if (gameWinner() != NOBODY && link_mode() != LINK_JOIN) showPlayAgain(now);   // straight to "Play again?"
     else if (turnsOn()) {   // single tap: pass the turn (after a short wait, see gameTick); double tap: menu
       if (hubTapMs && now - hubTapMs < 350) { hubTapMs = 0; haptic(Buzz::Press); showMenu(); }
@@ -704,6 +707,12 @@ void gameTick(uint32_t now) {
   if (cur == Scr::Game && damageTick(now)) refreshGame(now);
   if (cur == Scr::Game && ringOpen() && now - gv.fieldTouchedMs > 8000) {   // the ring closes itself when idle
     closeRing();
+    refreshGame(now);
+  }
+  if (pendingRoll && cur == Scr::Game && gv.view == View::Arena && !ringOpen() && !damageOpen() && !roll.on &&
+      link_table_ready()) {   // every dial has named its players: roll for who goes first
+    pendingRoll = false;
+    startRoll();
     refreshGame(now);
   }
   if (hubTapMs && now - hubTapMs >= 350) {   // single tap on the hub (no second tap): pass the turn

@@ -58,6 +58,8 @@ void link_roster_changed();                      // host: our saved names change
 // Host: tell joined dials a new game is being set up (they wait instead of asking for players / names).
 void link_set_busy(bool busy);
 bool link_host_busy();                           // joined dial: our host is setting up a new game
+// Host: every joined dial has the current game and has finished choosing its players / names.
+bool link_table_ready();
 
 // A dial that was at the table has left: bye = it said so (Leave / stopped hosting), else it went quiet
 // (switched off or out of range). Call until false.

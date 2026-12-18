@@ -9,7 +9,7 @@
 #include "app/storage.h"
 
 static constexpr uint8_t CHANNEL = 6;
-static constexpr uint8_t MAGIC = 0xD1, VER = 7;
+static constexpr uint8_t MAGIC = 0xD1, VER = 8;
 static constexpr int MAXPEERS = 8;
 enum : uint8_t { T_SNAP = 1, T_OP = 2, T_HELLO = 3, T_NAMES = 4, T_NAMEOP = 5, T_BEACON = 6, T_JOIN = 7, T_ACK = 8,
                  T_DIALS = 9, T_BYE = 10, T_RGROUPS = 11, T_RNAMES = 12 };
@@ -38,7 +38,8 @@ struct Op { Hdr h; uint8_t player, field; int16_t delta; uint16_t opId; };
 struct Beacon { Hdr h; uint8_t locked, preset, nPlayers; uint16_t gameId; char name[NAME_LEN]; };
 struct Join { Hdr h; char pin[PIN_LEN]; char name[NAME_LEN]; };
 struct Ack { Hdr h; uint8_t result; };
-struct Hello { Hdr h; char name[NAME_LEN]; };
+// busy: this joined dial is still choosing its players / names for game gameId (the host waits before the roll).
+struct Hello { Hdr h; char name[NAME_LEN]; uint16_t gameId; uint8_t busy; };
 // The host's saved names and playgroups, shared with joined dials (added to theirs): group names first, then
 // the names RPART at a time with the playgroups each is in.
 struct RGroups { Hdr h; uint8_t groupCount; char name[GROUPS_N][PNAME_LEN]; };
@@ -52,6 +53,7 @@ struct Rx { uint8_t mac[6]; uint8_t len; uint8_t data[ESP_NOW_MAX_DATA_LEN]; };
 struct Peer {
   uint8_t mac[6]; uint32_t lastSeen; uint16_t lastOp; uint8_t mask; bool used;
   bool active;   // heard within PEER_GONE_MS; going false means it left
+  uint16_t gameId; bool busy;   // what its last hello said: the game it has, and whether it's still choosing
   char name[NAME_LEN];
 };
 
@@ -72,6 +74,7 @@ static bool s_snapPending = false, s_namesPending = false, s_dialsPending = fals
 static uint8_t s_rollId = 0, s_rollWinner = 0;   // host: last roll announced; joiner: last roll seen
 static bool s_rollKnown = false;                 // joiner: has a snapshot told us the current rollId yet?
 static bool s_busy = false;                      // host: setting up a new game; joiner: the host said so
+static bool s_joinBusy = false;                  // joiner: still choosing its players / names
 static Roster* s_roster = nullptr;               // this dial's saved names (shared by a host, merged by a joiner)
 static int s_rosterTx = -1;                      // host: next roster message to send (-1 = none)
 static uint32_t s_lastRosterTx = 0;
@@ -392,6 +395,8 @@ static uint8_t hostHandle(const Rx& r, uint32_t now) {
     const Hello* m = (const Hello*)r.data;
     char nm[NAME_LEN]; memcpy(nm, m->name, NAME_LEN); nm[NAME_LEN - 1] = 0;
     if (strcmp(nm, peer->name)) { cpyName(peer->name, nm); s_dialsPending = true; }
+    peer->gameId = m->gameId;
+    peer->busy = m->busy;
     return 0;
   }
   if (h->type == T_NAMEOP && r.len >= (int)sizeof(NameOp)) {
@@ -576,6 +581,8 @@ static uint8_t joinHandle(const Rx& r, uint32_t now) {
   if (structural) {
     G->newGame(s->preset, s->nPlayers, s->start);
     G->s.gameId = s->gameId;
+    s_joinBusy = s_seat != 0;   // we'll ask for our players' names now (see ui); the UI says when that's done
+    s_lastHello = 0;   // tell the host straight away that we have its new game (it waits for us before the roll)
   } else if (now - s_lastLocalOp < JOIN_QUIET_MS) {
     return rollEv | busyEv;   // our own change is still in flight; the next snapshot will include it
   }
@@ -679,6 +686,8 @@ uint8_t link_poll(uint32_t now) {
     Hello m;
     hdr(m.h, T_HELLO);
     cpyName(m.name, s_name);
+    m.gameId = G->s.gameId;
+    m.busy = s_joinBusy;
     esp_now_send(s_host, (const uint8_t*)&m, sizeof m);
   } else if (s_jstate == JS_JOINING && now - s_lastJoinTx > 1500) {
     sendJoin(now);   // keep knocking until the host answers (it may be out of range or still booting)
@@ -717,9 +726,20 @@ void link_set_roster(Roster* r) { s_roster = r; }
 void link_roster_changed() { if (s_mode == LINK_HOST) s_rosterTx = 0; }
 
 void link_set_busy(bool busy) {
+  if (s_mode == LINK_JOIN) {   // still choosing players / names: the host holds the roll
+    if (busy != s_joinBusy) { s_joinBusy = busy; s_lastHello = 0; }
+    return;
+  }
   if (s_mode != LINK_HOST || busy == s_busy) return;
   s_busy = busy;
   s_snapPending = true;
+}
+
+bool link_table_ready() {
+  if (s_mode != LINK_HOST) return true;
+  for (auto& p : s_peers)
+    if (p.used && p.active && (p.gameId != G->s.gameId || p.busy)) return false;
+  return true;
 }
 
 bool link_host_busy() { return s_mode == LINK_JOIN && link_connected() && s_busy; }

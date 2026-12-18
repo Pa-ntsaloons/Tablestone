@@ -259,6 +259,7 @@ void showNamesForSetup(int group, int players, char (*names)[PNAME_LEN]) {
 }
 
 bool namingForSetup() { return nm.chain == CH_SETUP; }
+bool namingForJoin() { return nm.chain == CH_JOIN; }
 
 void showNamesForJoin() {
   nm.chain = CH_JOIN;
@@ -598,6 +599,8 @@ void keysGesture(const GestEvt& e, uint32_t now) {
 static Wheel seatsW;
 static bool seatsThenGame = false;
 
+bool seatsBeforeGame() { return cur == Scr::Seats && seatsThenGame; }
+
 static void seatsItem(int i, char* out, int n) {
   int np = G->s.nPlayers;
   if (i == 0) snprintf(out, n, "%sAll players", S->seatMask == 0 ? LV_SYMBOL_OK " " : "");
@@ -622,7 +625,13 @@ static void seatsTap() {
   haptic(Buzz::Press);
   if (i == 0) S->seatMask = 0;
   else if (i <= G->s.nPlayers) S->seatMask ^= (1 << (i - 1));
-  else { if (seatsThenGame) showGame(); else showMenu(); return; }
+  else {
+    // A joined dial that just picked its players names them next (the host only names its own).
+    if (seatsThenGame && link_mode() == LINK_JOIN && S->seatMask) showNamesForJoin();
+    else if (seatsThenGame) showGame();
+    else showMenu();
+    return;
+  }
   g_settingsDirty = true;
   link_set_seat(S->seatMask);
   if (!mine(G->s.sel) && firstMine() >= 0) G->s.sel = firstMine();

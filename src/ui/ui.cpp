@@ -196,6 +196,8 @@ void ui_tick(uint32_t now) {
     link_set_busy(cur == Scr::Setup || (namingForSetup() && (cur == Scr::Names || cur == Scr::Keys)));
   // Joined dial: wait for the host's new game; back to the game if it changed its mind.
   if (link_mode() == LINK_JOIN) {
+    // Still choosing players / names: the host holds the roll for first player until every dial is done.
+    link_set_busy(cur == Scr::Wait || seatsBeforeGame() || (namingForJoin() && (cur == Scr::Names || cur == Scr::Keys)));
     if (link_host_busy() && cur == Scr::Game && !ringOpen() && !damageOpen()) showWaiting(false);
     else if (cur == Scr::Wait && !link_host_busy()) { if (waitingThenSeats()) showSeats(true); else showGame(); }
   }

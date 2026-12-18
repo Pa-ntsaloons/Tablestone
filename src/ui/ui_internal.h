@@ -157,7 +157,9 @@ void showNames(uint8_t player);
 // Name seats in turn (from a playgroup, if given) into names[], then setupNamesDone() (or setupNamesBack()).
 void showNamesForSetup(int group, int players, char (*names)[PNAME_LEN]);
 void showNamesForJoin();
-bool namingForSetup();            // the names screens are naming seats for setup          // joined dial, new game from the host: name this dial's players, then the game
+bool namingForSetup();            // the names screens are naming seats for setup
+bool namingForJoin();             // ...naming this joined dial's players for the host's new game
+bool seatsBeforeGame();           // "This dial controls" is up on the way into a game          // joined dial, new game from the host: name this dial's players, then the game
 void showRosterManager();
 void showKeys(uint8_t mode, bool fromSettings = false);
 void showJoinPin(const uint8_t* mac, const char* tableName);
