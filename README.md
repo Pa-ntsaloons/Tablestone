@@ -70,11 +70,22 @@ schematics are on the [Waveshare wiki](https://www.waveshare.com/wiki/ESP32-S3-K
 
 PlatformIO (pioarduino platform):
 
-    pio run -e knob -t upload --upload-port COM3
+    pio run -e knob -t upload
 
-Replace `COM3` with the port your dial shows up on (`/dev/ttyACM0` on Linux,
-`/dev/cu.usbmodem*` on macOS). If the upload can't connect, hold the BOOT button
-while plugging in the USB cable, then try again.
+PlatformIO finds the dial's port on its own. If more than one device is plugged
+in, or it picks the wrong one, name the port yourself:
+
+    pio device list                                   # shows the ports
+    pio run -e knob -t upload --upload-port COM5      # Windows
+    pio run -e knob -t upload --upload-port /dev/ttyACM0         # Linux
+    pio run -e knob -t upload --upload-port /dev/cu.usbmodem101  # macOS
+
+If the upload can't connect, hold the BOOT button while plugging in the USB
+cable, then try again.
+
+Flashing a dial that already has a game or names on it keeps them: settings,
+players and the saved game live in their own storage, which an upload doesn't
+touch.
 
 ## Tools
 

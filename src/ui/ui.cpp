@@ -126,7 +126,7 @@ void ui_init(Game* g, Settings* s, bool haveGame) {
   setupInit();
   gv.view = View::Arena;
   lastInputMs = millis();
-  if (haveGame) showGame(); else showStart();
+  showStart(haveGame);   // after power-up always land on home; Resume picks the saved game back up
 }
 
 void ui_knob(int d, uint32_t now) {

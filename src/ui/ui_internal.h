@@ -175,7 +175,7 @@ void seatsKnob(int d);
 void seatsGesture(const GestEvt& e, uint32_t now);
 
 // ---------------------------------------------------------------- home, multi-dial, join (ui_home.cpp)
-void showStart();
+void showStart(bool resumeHl = false);   // resumeHl: highlight Resume (after a power-up with a saved game)
 void showMulti();
 void showLock();
 void showJoining();

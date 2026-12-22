@@ -65,7 +65,7 @@ void startMode(uint8_t mode) {
   else showSetup(0);
 }
 
-void showStart() {
+void showStart(bool resumeHl) {
   cur = Scr::Start;
   bool haveGame = G->s.magic == Game::MAGIC;
   sx.n = 5;
@@ -74,7 +74,7 @@ void showStart() {
   sx.it[2] = {LV_SYMBOL_SETTINGS, "Settings", nullptr, 0x707070, true};
   sx.it[3] = {LV_SYMBOL_LOOP, "Resume", haveGame ? PRESETS[G->s.preset].name : "no game", 0xF5A524, haveGame};
   sx.it[4] = {LV_SYMBOL_SHUFFLE, "Dice", nullptr, 0xA970FF, true};
-  sx.hl = S->linkMode != LINK_OFF ? 1 : 0;
+  sx.hl = (resumeHl && haveGame) ? 3 : S->linkMode != LINK_OFF ? 1 : 0;
   sx.kind = SEC_HOME;
   secBuild(S->dialName);
 }
